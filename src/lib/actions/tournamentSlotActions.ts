@@ -205,23 +205,8 @@ export async function openRegistration(editionId: string) {
   if (!auth.ok) return { success: false as const, error: auth.error };
 
   try {
-    const existing = await prisma.edition.findUnique({ where: { id: editionId }, select: { id: true, status: true } });
+    const existing = await prisma.edition.findUnique({ where: { id: editionId }, select: { id: true, status: true, slot: true } });
     if (!existing) return { success: false as const, error: 'Edition not found.' };
-    const live = await findOrganizerLiveEdition();
-    if (live?.id === editionId) {
-      return {
-        success: false as const,
-        error: 'Cannot change registration on the live tournament. Use Tournament B (draft) instead.',
-      };
-    }
-
-    const status = String(existing.status || '').toUpperCase();
-    if (!['DRAFT', 'REGISTRATION_CLOSED', 'REGISTRATION_OPEN', 'UPCOMING'].includes(status)) {
-      return {
-        success: false as const,
-        error: 'Registration can only be opened on the draft tournament (Tournament B).',
-      };
-    }
 
     // Organizer control is the source of truth — clear any auto-cutoff so reopen works anytime.
     const edition = await prisma.edition.update({
@@ -230,6 +215,7 @@ export async function openRegistration(editionId: string) {
       include: editionInclude,
     });
     revalidatePath('/dashboard/organizer');
+    revalidatePath('/tournaments');
     revalidatePath('/', 'layout');
     return { success: true as const, edition };
   } catch (error) {
@@ -243,22 +229,18 @@ export async function closeRegistration(editionId: string) {
   if (!auth.ok) return { success: false as const, error: auth.error };
 
   try {
-    const existing = await prisma.edition.findUnique({ where: { id: editionId }, select: { id: true, status: true } });
+    const existing = await prisma.edition.findUnique({ where: { id: editionId }, select: { id: true, status: true, slot: true } });
     if (!existing) return { success: false as const, error: 'Edition not found.' };
-    const live = await findOrganizerLiveEdition();
-    if (live?.id === editionId) {
-      return {
-        success: false as const,
-        error: 'Cannot change registration on the live tournament. Use Tournament B (draft) instead.',
-      };
-    }
+
+    const nextStatus = existing.slot === 'A' ? 'IN_PROGRESS' : 'REGISTRATION_CLOSED';
 
     const edition = await prisma.edition.update({
       where: { id: editionId },
-      data: { status: 'REGISTRATION_CLOSED' },
+      data: { status: nextStatus },
       include: editionInclude,
     });
     revalidatePath('/dashboard/organizer');
+    revalidatePath('/tournaments');
     revalidatePath('/', 'layout');
     return { success: true as const, edition };
   } catch (error) {

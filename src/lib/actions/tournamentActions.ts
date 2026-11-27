@@ -184,14 +184,7 @@ export async function updateEdition(editionId: string, formData: FormData) {
     let editionNumberUpdate: { number?: number } = {};
     if (editionNumberRaw && editionNumberRaw.trim()) {
       const editionNumber = parseInt(editionNumberRaw, 10);
-      if (Number.isFinite(editionNumber) && editionNumber > 0) {
-        const conflict = await prisma.edition.findFirst({
-          where: { number: editionNumber, NOT: { id: editionId } },
-          select: { id: true },
-        });
-        if (conflict) {
-          return { success: false, error: `Edition number ${editionNumber} is already in use.` };
-        }
+      if (Number.isFinite(editionNumber)) {
         editionNumberUpdate = { number: editionNumber };
       }
     }
@@ -261,19 +254,109 @@ export async function updateEdition(editionId: string, formData: FormData) {
       }
     }
 
-    // The organizer's calendar is the source of truth. Stored edition dates win;
-    // only a fallback for an edition that has never had any dates set.
+    const statusRaw = formData.get('status') as string | null;
+    let statusUpdate: { status?: string } = {};
+    if (statusRaw && ['REGISTRATION_OPEN', 'IN_PROGRESS', 'REGISTRATION_CLOSED', 'DRAFT', 'COMPLETED', 'UPCOMING'].includes(statusRaw.trim().toUpperCase())) {
+      statusUpdate = { status: statusRaw.trim().toUpperCase() };
+    }
+
+    // The organizer's calendar is the source of truth.
+    // If a new start date is picked in the dialog (expectedStartDate), align dayDates accordingly.
     const chosen = normalizeDayDates(submittedDates) ?? normalizeDayDates(existing?.dayDates);
-    const dayDatesMap = buildDayDatesMap(scheduleDays, chosen?.[1]);
-    for (const [day, date] of Object.entries(chosen ?? {})) {
-      const num = Number(day);
-      if (num >= 1 && num <= scheduleDays) dayDatesMap[num] = date;
+    const newStartCalendar = expectedStartDateRaw ? toCalendarDate(expectedStartDateRaw) : null;
+    const prevDay1 = chosen?.[1] || (existing?.tournamentStartDate ? toCalendarDate(existing.tournamentStartDate) : null);
+    const startForCalendar = newStartCalendar || chosen?.[1];
+    const dayDatesMap = buildDayDatesMap(scheduleDays, startForCalendar);
+
+    if (submittedDates) {
+      for (const [day, date] of Object.entries(chosen ?? {})) {
+        const num = Number(day);
+        if (num >= 1 && num <= scheduleDays) dayDatesMap[num] = date;
+      }
     }
     const dayDates = JSON.stringify(dayDatesMap);
     // Stored at UTC midnight so a later date-only read can never slide back a day.
     const startDate = calendarDateToUtcDate(dayDatesMap[1]);
     const endDate = calendarDateToUtcDate(dayDatesMap[scheduleDays] || dayDatesMap[1]);
-    const resolvedStartDate = expectedStartUpdate.tournamentStartDate || startDate || undefined;
+    const resolvedStartDate = startDate || expectedStartUpdate.tournamentStartDate || undefined;
+
+    const diffDays = prevDay1 && newStartCalendar && prevDay1 !== newStartCalendar
+      ? Math.round((new Date(`${newStartCalendar}T00:00:00Z`).getTime() - new Date(`${prevDay1}T00:00:00Z`).getTime()) / (24 * 60 * 60 * 1000))
+      : 0;
+
+    if (existing && newStartCalendar && diffDays !== 0) {
+      const existingMatches = await prisma.match.findMany({
+        where: { editionId },
+        select: { id: true, scheduledTime: true },
+      });
+
+      for (const match of existingMatches) {
+        if (!match.scheduledTime) continue;
+        const oldTime = new Date(match.scheduledTime);
+        if (Number.isNaN(oldTime.getTime())) continue;
+
+        const isoDate = oldTime.toISOString().slice(0, 10);
+        const istDate = new Date(oldTime.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+        let matchedDay: number | null = null;
+        for (const [dayKey, dayVal] of Object.entries(chosen ?? {})) {
+          if (dayVal === isoDate || dayVal === istDate) {
+            matchedDay = Number(dayKey);
+            break;
+          }
+        }
+
+        let newTime: Date;
+        if (matchedDay && dayDatesMap[matchedDay]) {
+          const targetDate = dayDatesMap[matchedDay];
+          const [year, month, day] = targetDate.split('-').map(Number);
+          newTime = new Date(oldTime);
+          newTime.setUTCFullYear(year, month - 1, day);
+        } else {
+          newTime = new Date(oldTime.getTime() + diffDays * 24 * 60 * 60 * 1000);
+        }
+
+        await prisma.match.update({
+          where: { id: match.id },
+          data: { scheduledTime: newTime },
+        });
+      }
+
+      const configKey = stageConfigKey(editionId);
+      const setting = await prisma.systemSetting.findUnique({
+        where: { key: configKey },
+      });
+      if (setting?.value) {
+        try {
+          const config = JSON.parse(setting.value);
+          let changed = false;
+          if (Array.isArray(config.stages)) {
+            for (const stg of config.stages) {
+              if (Array.isArray(stg.matchPairings)) {
+                stg.matchPairings = stg.matchPairings.map((p: any) => {
+                  if (p.dayNumber && dayDatesMap[p.dayNumber]) {
+                    const retargeted = retargetPairingDay(p, p.dayNumber, dayDatesMap);
+                    if (retargeted.scheduledTime !== p.scheduledTime) {
+                      changed = true;
+                      return retargeted;
+                    }
+                  }
+                  return p;
+                });
+              }
+            }
+          }
+          if (changed) {
+            await prisma.systemSetting.update({
+              where: { key: configKey },
+              data: { value: JSON.stringify(config) },
+            });
+          }
+        } catch (err) {
+          console.warn('[updateEdition] stage_config retarget error:', err);
+        }
+      }
+    }
 
     let updatedEdition;
     if (existing) {
@@ -283,6 +366,7 @@ export async function updateEdition(editionId: string, formData: FormData) {
           ...(title ? { title } : {}),
           ...slugData,
           ...editionNumberUpdate,
+          ...statusUpdate,
           theme,
           themeDescription: description,
           prizePool,

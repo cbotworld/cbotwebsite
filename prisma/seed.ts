@@ -92,7 +92,7 @@ async function main() {
   // 3. Seed Editions
   for (const mockEdition of MOCK_EDITIONS) {
     const edition = await prisma.edition.upsert({
-      where: { number: mockEdition.number },
+      where: { id: mockEdition.id },
       update: {},
       create: {
         id: mockEdition.id,

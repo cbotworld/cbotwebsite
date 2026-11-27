@@ -1162,11 +1162,15 @@ export default function OrganizerClient({
 
     // Optimistic update — close modal immediately
     const optimisticTitle = (formData.get('title') as string) || selectedEdition?.title;
+    const optimisticNumberRaw = parseInt((formData.get('editionNumber') as string) || '', 10);
+    const optimisticNumber = Number.isFinite(optimisticNumberRaw) ? optimisticNumberRaw : selectedEdition?.number;
     const optimisticTheme = (formData.get('theme') as string) || selectedEdition?.theme;
     const optimisticDescription = (formData.get('description') as string) || selectedEdition?.themeDescription;
     const optimisticPrizePool = (formData.get('prizePool') as string) || selectedEdition?.prizePool;
     const optimisticMaxTeams = parseInt((formData.get('maxTeams') as string) || '16', 10);
     const optimisticFee = parseFloat((formData.get('enrollmentFee') as string) || '0');
+    const optimisticStatus = (formData.get('status') as string) || selectedEdition?.status;
+    const optimisticStart = (formData.get('expectedStartDate') as string) || '';
     const optimisticQr = (formData.get('paymentQrUrl') as string) || '';
     const optimisticUpi = (formData.get('paymentUpiLink') as string) || '';
     const optimisticPhone = (formData.get('paymentPhoneNumber') as string) || '';
@@ -1178,10 +1182,13 @@ export default function OrganizerClient({
         ? {
             ...ed,
             title: optimisticTitle,
+            number: optimisticNumber,
             theme: optimisticTheme,
             themeDescription: optimisticDescription,
             prizePool: optimisticPrizePool,
             maxTeams: optimisticMaxTeams,
+            status: optimisticStatus || ed.status,
+            tournamentStartDate: optimisticStart ? new Date(`${optimisticStart}T00:00:00Z`).toISOString() : ed.tournamentStartDate,
             enrollmentFee: Number.isFinite(optimisticFee) ? optimisticFee : ed.enrollmentFee,
             paymentQrUrl: optimisticFee > 0 ? optimisticQr || null : null,
             paymentUpiLink: optimisticFee > 0 ? optimisticUpi || null : null,
@@ -1192,6 +1199,11 @@ export default function OrganizerClient({
           }
         : ed
     ));
+    if (optimisticStart) {
+      setStartDate(optimisticStart);
+      setDayDatesMap(generateDefaultDayDates(optimisticStart, totalDays, {}));
+      calendarSeedRef.current = { editionId: selectedEditionId, start: optimisticStart };
+    }
     setEditModalOpen(false);
     setIsSubmitting(false);
 
@@ -1798,7 +1810,7 @@ export default function OrganizerClient({
             <Badge variant={isLiveSlotA ? 'success' : 'outline'} className="text-[10px] font-black tracking-wider uppercase">
               {isLiveSlotA ? 'Live Tournament' : 'Draft / Upcoming'}
             </Badge>
-            <Badge variant={selectedEdition?.status === 'IN_PROGRESS' ? 'warning' : 'outline'} className="text-[10px] font-bold">
+            <Badge variant={selectedEdition?.status === 'REGISTRATION_OPEN' ? 'success' : selectedEdition?.status === 'IN_PROGRESS' ? 'warning' : 'outline'} className="text-[10px] font-bold">
               {statusLabel(selectedEdition?.status)}
             </Badge>
           </div>
@@ -1860,9 +1872,9 @@ export default function OrganizerClient({
               </Button>
             )}
 
-            {viewingDraftSlot && slotBEdition && selectedEditionId && (
+            {selectedEditionId && (
               <>
-                {['DRAFT', 'REGISTRATION_CLOSED'].includes(
+                {['DRAFT', 'REGISTRATION_CLOSED', 'IN_PROGRESS'].includes(
                   String(selectedEdition?.status).toUpperCase()
                 ) && (
                   <Button
@@ -1890,22 +1902,28 @@ export default function OrganizerClient({
                     Close Registration
                   </Button>
                 )}
-                {['DRAFT', 'REGISTRATION_OPEN', 'REGISTRATION_CLOSED'].includes(
-                  String(selectedEdition?.status).toUpperCase()
-                ) && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="carrom"
-                    disabled={slotActionBusy !== null || !publishGuard.canPublish}
-                    onClick={() => void handlePublishTournament()}
-                    title={publishGuard.reason || 'Publish this tournament to go live'}
-                    className="text-xs font-black h-8 shadow-md shadow-amber-500/20"
-                  >
-                    {slotActionBusy === 'publish' ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Trophy className="h-3.5 w-3.5 mr-1" />}
-                    Publish Tournament
-                  </Button>
-                )}
+                {viewingDraftSlot &&
+                  slotBEdition &&
+                  ['DRAFT', 'REGISTRATION_OPEN', 'REGISTRATION_CLOSED'].includes(
+                    String(selectedEdition?.status).toUpperCase()
+                  ) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="carrom"
+                      disabled={slotActionBusy !== null || !publishGuard.canPublish}
+                      onClick={() => void handlePublishTournament()}
+                      title={publishGuard.reason || 'Publish this tournament to go live'}
+                      className="text-xs font-black h-8 shadow-md shadow-amber-500/20"
+                    >
+                      {slotActionBusy === 'publish' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                      ) : (
+                        <Trophy className="h-3.5 w-3.5 mr-1" />
+                      )}
+                      Publish Tournament
+                    </Button>
+                  )}
               </>
             )}
 
@@ -3151,7 +3169,6 @@ export default function OrganizerClient({
               <Input
                 name="editionNumber"
                 type="number"
-                min="1"
                 defaultValue={selectedEdition?.number || ''}
                 placeholder="e.g. 202"
               />
@@ -3189,6 +3206,20 @@ export default function OrganizerClient({
                 defaultValue={toCalendarDate(selectedEdition?.registrationEndDate) || ''}
               />
             </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">Edition Status / Registration</label>
+            <select
+              name="status"
+              defaultValue={selectedEdition?.status || 'REGISTRATION_OPEN'}
+              className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-amber-500"
+            >
+              <option value="REGISTRATION_OPEN">🟢 Registration Open (Accepting player enrollments)</option>
+              <option value="IN_PROGRESS">🟡 Live Tournament / Ongoing</option>
+              <option value="REGISTRATION_CLOSED">🔴 Registration Closed</option>
+              <option value="DRAFT">⚪ Draft</option>
+            </select>
           </div>
 
           {editEnrollmentFee > 0 ? (

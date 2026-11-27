@@ -33,7 +33,7 @@ export async function getNextEditionNumber(): Promise<number> {
  */
 export async function resolveCurrentEdition(): Promise<CurrentEditionRef | null> {
   let live = await prisma.edition.findFirst({
-    where: { slot: 'A', status: 'IN_PROGRESS' },
+    where: { slot: 'A', status: { in: ['IN_PROGRESS', 'REGISTRATION_OPEN', 'UPCOMING'] } },
     select: editionSelect,
   });
 
@@ -94,46 +94,61 @@ export async function resolveCurrentEditionRecord(include?: Prisma.EditionInclud
   });
 }
 
-/** Public enrollment bar — Tournament B (slot B) with open registration only. */
+const registrationEditionSelect = {
+  id: true,
+  title: true,
+  number: true,
+  theme: true,
+  themeDescription: true,
+  themeHint: true,
+  rules: true,
+  enrollmentFee: true,
+  registrationEndDate: true,
+  paymentQrUrl: true,
+  paymentUpiLink: true,
+  paymentPhoneNumber: true,
+  intlPaymentQrUrl: true,
+  intlPaymentUpiLink: true,
+  intlPaymentPhone: true,
+  slot: true,
+  status: true,
+  _count: {
+    select: {
+      participants: true,
+    },
+  },
+  organizer: {
+    select: {
+      name: true,
+      username: true,
+    },
+  },
+} as const;
+
+/** Public enrollment bar — Current live cup (Slot A) or Tournament B (Slot B) with open registration. */
 export async function resolveRegistrationEdition() {
   const live = await resolveCurrentEdition();
-  const notLive = live ? { NOT: { id: live.id } } : {};
 
+  // 1. Check if the current / live edition (Slot A) has registration open
+  if (live?.id) {
+    const liveEdition = await prisma.edition.findUnique({
+      where: { id: live.id },
+      select: registrationEditionSelect,
+    });
+    if (liveEdition && String(liveEdition.status).toUpperCase() === 'REGISTRATION_OPEN') {
+      return liveEdition;
+    }
+  }
+
+  // 2. Check slot B (or any next active edition) with open registration
+  const notLive = live ? { NOT: { id: live.id } } : {};
   return prisma.edition.findFirst({
     where: {
-      slot: 'B',
       status: 'REGISTRATION_OPEN',
       ...notLive,
     },
-    select: {
-      id: true,
-      title: true,
-      number: true,
-      theme: true,
-      themeDescription: true,
-      themeHint: true,
-      rules: true,
-      enrollmentFee: true,
-      registrationEndDate: true,
-      paymentQrUrl: true,
-      paymentUpiLink: true,
-      paymentPhoneNumber: true,
-      intlPaymentQrUrl: true,
-      intlPaymentUpiLink: true,
-      intlPaymentPhone: true,
-      slot: true,
-      _count: {
-        select: {
-          participants: true,
-        },
-      },
-      organizer: {
-        select: {
-          name: true,
-          username: true,
-        },
-      },
-    },
+    orderBy: { number: 'desc' },
+    select: registrationEditionSelect,
   });
 }
 

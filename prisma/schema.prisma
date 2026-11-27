@@ -100,7 +100,7 @@ model VerificationToken {
 
 model Edition {
   id                    String    @id @default(cuid())
-  number                Int       @unique
+  number                Int
   title                 String
   slug                  String    @unique
   theme                 String?

@@ -70,7 +70,7 @@ export async function ensureNextEdition() {
     }
 
     const suggestedNumber = current.number + 1;
-    const byNumber = await prisma.edition.findUnique({
+    const byNumber = await prisma.edition.findFirst({
       where: { number: suggestedNumber },
       include: editionInclude,
     });
