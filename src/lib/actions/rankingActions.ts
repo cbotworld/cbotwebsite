@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { calculateLeagueStandings } from './schedulerActions';
+import { sendFinalStandingsEmail } from '@/lib/tournament-report-email';
 
 /**
  * Calculates a player's category based on their past 3 editions performance.
@@ -147,6 +148,18 @@ export async function finalizeEditionRankings(editionId: string) {
       where: { id: editionId },
       data: { status: 'COMPLETED' }
     });
+
+    // 4. Automatically dispatch final standings & Excel report email
+    try {
+      console.log(`[finalizeEditionRankings] Dispatching final standings email & Excel report for edition ${editionId}...`);
+      await sendFinalStandingsEmail({
+        editionId,
+        triggerReason: 'FINALS_END',
+        force: true,
+      });
+    } catch (mailErr) {
+      console.error('[finalizeEditionRankings] Failed to dispatch report email:', mailErr);
+    }
 
     return { success: true };
   } catch (error) {

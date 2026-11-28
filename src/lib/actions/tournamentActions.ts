@@ -18,6 +18,7 @@ import { filterMainTeams } from '@/lib/spoc-teams';
 import { getWebsiteCmsSite } from '@/lib/website-cms-site';
 import { getNextEditionNumber } from '@/lib/current-edition';
 import { gradingSettingKey, parseGradingGrid, cellKey } from '@/lib/grading';
+import { sendFinalStandingsEmail, type ReportEmailTriggerReason } from '@/lib/tournament-report-email';
 
 export async function createEdition(formData: FormData, organizerId: string) {
   const session = await getServerSession(authOptions);
@@ -667,6 +668,18 @@ export async function updateEditionStatus(editionId: string, status: string) {
       where: { id: editionId },
       data: { status }
     });
+
+    if (['COMPLETED', 'FINISHED'].includes(String(status).toUpperCase())) {
+      try {
+        console.log(`[updateEditionStatus] Tournament marked ${status} for edition ${editionId}. Sending final report email with Excel...`);
+        await sendFinalStandingsEmail({
+          editionId,
+          triggerReason: 'FINALS_END',
+        });
+      } catch (mailErr) {
+        console.error('[updateEditionStatus] Error sending tournament completion email:', mailErr);
+      }
+    }
     
     revalidatePath('/dashboard/organizer');
     revalidatePath(`/editions/${updated.slug}`);
@@ -676,6 +689,21 @@ export async function updateEditionStatus(editionId: string, status: string) {
     console.error('Failed to update edition status:', error);
     return { success: false, error: 'Edition not found or update failed' };
   }
+}
+
+export async function sendTournamentReportEmailAction(
+  editionId?: string,
+  triggerReason: ReportEmailTriggerReason = 'MANUAL',
+) {
+  const session = await getServerSession(authOptions);
+  if (!session || ((session.user as any)?.role !== 'ORGANIZER' && (session.user as any)?.role !== 'SUPER_ADMIN')) {
+    return { success: false, error: 'Unauthorized: Organizer access required.' };
+  }
+  return sendFinalStandingsEmail({
+    editionId,
+    triggerReason,
+    force: true,
+  });
 }
 
 export async function getEditions() {

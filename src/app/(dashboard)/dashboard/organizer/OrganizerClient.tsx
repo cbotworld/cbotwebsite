@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { MOCK_TOURNAMENTS, MOCK_MATCHES, MOCK_SCORE_REPORTS, MOCK_TEAMS, MOCK_USERS } from '@/lib/mock-data';
-import { addOrUpdateEditionTeam, updateEdition, updateTeamRosterAndCaptain, deleteTeam, sendPlayerCredentialsEmailAction, autoAssignPlayersToTeams, assignSpocsAsTeamCaptains } from '@/lib/actions/tournamentActions';
+import { addOrUpdateEditionTeam, updateEdition, updateTeamRosterAndCaptain, deleteTeam, sendPlayerCredentialsEmailAction, autoAssignPlayersToTeams, assignSpocsAsTeamCaptains, sendTournamentReportEmailAction } from '@/lib/actions/tournamentActions';
 import { sendFinalDailyLineupSummaryAction } from '@/lib/actions/lineupActions';
 import { verifyScoreReport } from '@/lib/actions/matchActions';
 import { finalizeEditionRankings } from '@/lib/actions/rankingActions';
@@ -708,6 +708,30 @@ export default function OrganizerClient({
       URL.revokeObjectURL(url);
       setClearConfirmNumber('');
       setClearDialogOpen(true);
+    } finally {
+      setSlotActionBusy(null);
+    }
+  };
+
+  const handleSendReportEmail = async () => {
+    if (!selectedEditionId) return;
+    if (
+      !window.confirm(
+        'Send the official 5-sheet Excel tournament report and standings email for Edition ' + (selectedEdition?.number ?? '') + ' to cbotworld@gmail.com, organizers, and captains?'
+      )
+    ) {
+      return;
+    }
+    setSlotActionBusy('send-report-email');
+    try {
+      const res = await sendTournamentReportEmailAction(selectedEditionId, 'MANUAL');
+      if (res.success) {
+        alert('✅ Tournament report email with 5-sheet Excel report successfully dispatched!');
+      } else {
+        alert('⚠️ Failed to send report email: ' + (res.error || 'Unknown error'));
+      }
+    } catch (e: any) {
+      alert('Error sending report email: ' + (e?.message || 'Network error'));
     } finally {
       setSlotActionBusy(null);
     }
@@ -1925,6 +1949,25 @@ export default function OrganizerClient({
                     </Button>
                   )}
               </>
+            )}
+
+            {selectedEditionId && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={slotActionBusy !== null}
+                onClick={() => void handleSendReportEmail()}
+                className="text-xs font-bold border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10 h-8"
+                title="Send full 5-sheet Excel report and standings to cbotworld@gmail.com, organizers, and captains"
+              >
+                {slotActionBusy === 'send-report-email' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                ) : (
+                  <Mail className="h-3.5 w-3.5 mr-1 text-cyan-400" />
+                )}
+                Email Excel Report
+              </Button>
             )}
 
             {canClearEdition && selectedEditionId && (

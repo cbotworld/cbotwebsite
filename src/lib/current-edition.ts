@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { addDaysIsoDate } from '@/lib/combi-cutoff';
+import { sendFinalStandingsEmail } from '@/lib/tournament-report-email';
 
 export type CurrentEditionRef = {
   id: string;
@@ -57,6 +58,27 @@ export async function resolveCurrentEdition(): Promise<CurrentEditionRef | null>
 
 /** Mark every older edition as completed so only the live cup stays active. */
 export async function archiveEditionsBefore(liveEditionId: string, liveNumber: number) {
+  const olderEditions = await prisma.edition.findMany({
+    where: {
+      id: { not: liveEditionId },
+      number: { lt: liveNumber },
+      status: { notIn: [...FINISHED_EDITION_STATUSES] },
+    },
+    select: { id: true, number: true },
+  });
+
+  for (const ed of olderEditions) {
+    try {
+      console.log(`[archiveEditionsBefore] Dispatching final standings email & Excel report for older edition ${ed.number}...`);
+      await sendFinalStandingsEmail({
+        editionId: ed.id,
+        triggerReason: 'FINALS_END',
+      });
+    } catch (err) {
+      console.error(`[archiveEditionsBefore] Failed to send report email for edition ${ed.number}:`, err);
+    }
+  }
+
   await prisma.edition.updateMany({
     where: {
       id: { not: liveEditionId },

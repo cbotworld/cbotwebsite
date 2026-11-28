@@ -7,6 +7,7 @@ import { getPublicStandings } from '@/lib/actions/playerScoreActions';
 import { resolveTop4Podium } from '@/lib/tournament-podium';
 import { buildFinalStandingsBuffer } from '@/lib/export-final-standings';
 import { ImageResponse } from 'next/og';
+import { stageConfigKey } from '@/lib/tournament-stages';
 
 export type ReportEmailTriggerReason =
   | 'QUALIFIER_END'
@@ -19,6 +20,7 @@ export interface SendFinalStandingsEmailOptions {
   triggerReason: ReportEmailTriggerReason;
   dayNumber?: number;
   customJpegBuffer?: Buffer;
+  force?: boolean;
 }
 
 /**
@@ -461,6 +463,7 @@ export async function sendFinalStandingsEmail({
   triggerReason,
   dayNumber,
   customJpegBuffer,
+  force,
 }: SendFinalStandingsEmailOptions): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     // 1. Resolve Edition
@@ -478,19 +481,22 @@ export async function sendFinalStandingsEmail({
       return { success: false, error: 'No active edition found.' };
     }
 
-    // 1b. Idempotency guard — send only once per edition + day + trigger reason
+    // 1b. Idempotency guard — send only once per edition + day + trigger reason (unless forced or manual)
+    const isManualOrForced = force === true || triggerReason === 'MANUAL';
     const dedupeKey = `email_sent_${triggerReason}_${targetEditionId}_day${dayNumber ?? 'all'}`;
-    const alreadySent = await prisma.systemSetting.findUnique({ where: { key: dedupeKey } });
-    if (alreadySent) {
-      console.log(`[sendFinalStandingsEmail] Duplicate suppressed — already sent for key: ${dedupeKey}`);
-      return { success: true, messageId: 'already-sent-deduped' };
+    if (!isManualOrForced) {
+      const alreadySent = await prisma.systemSetting.findUnique({ where: { key: dedupeKey } });
+      if (alreadySent) {
+        console.log(`[sendFinalStandingsEmail] Duplicate suppressed — already sent for key: ${dedupeKey}`);
+        return { success: true, messageId: 'already-sent-deduped' };
+      }
+      // Reserve the key immediately to prevent race conditions
+      await prisma.systemSetting.upsert({
+        where: { key: dedupeKey },
+        update: { value: new Date().toISOString() },
+        create: { key: dedupeKey, value: new Date().toISOString() },
+      });
     }
-    // Reserve the key immediately to prevent race conditions
-    await prisma.systemSetting.upsert({
-      where: { key: dedupeKey },
-      update: { value: new Date().toISOString() },
-      create: { key: dedupeKey, value: new Date().toISOString() },
-    });
 
     // 2. Fetch public standings payload
     const payload = await getPublicStandings(targetEditionId);
@@ -528,12 +534,17 @@ export async function sendFinalStandingsEmail({
       standingTeamsMap,
     });
 
-    // 4. Generate or use Standings Image buffer
-    let imageBuffer: Buffer;
+    // 4. Generate or use Standings Image buffer (with safe fallback so Excel is ALWAYS sent)
+    let imageBuffer: Buffer | null = null;
     if (customJpegBuffer && customJpegBuffer.length > 0) {
       imageBuffer = customJpegBuffer;
     } else {
-      imageBuffer = await generateFinalStandingsImageBuffer(payload);
+      try {
+        imageBuffer = await generateFinalStandingsImageBuffer(payload);
+      } catch (imgErr) {
+        console.warn('[sendFinalStandingsEmail] Failed to generate standings image banner (proceeding with Excel attachment):', imgErr);
+        imageBuffer = null;
+      }
     }
 
     // 5. Setup Nodemailer Transporter
@@ -596,37 +607,78 @@ export async function sendFinalStandingsEmail({
 
         <p style="font-size: 14px; color: #cbd5e1; margin-bottom: 12px;">Attached to this email are the official tournament documents:</p>
         <ul style="color: #94a3b8; font-size: 13px; line-height: 22px; padding-left: 20px;">
-          <li><strong style="color: #f8fafc;">${editionSlug}-standings.jpg</strong> — Visual banner with CBOT logo, Top 4 podium, and Stage standings.</li>
+          ${imageBuffer ? `<li><strong style="color: #f8fafc;">${editionSlug}-standings.jpg</strong> — Visual banner with CBOT logo, Top 4 podium, and Stage standings.</li>` : ''}
           <li><strong style="color: #f8fafc;">${editionSlug}-report.xlsx</strong> — Complete 5-sheet workbook (Round Robin, Qualifiers, Finals, Player Rankings, Daily Scores).</li>
         </ul>
 
         <hr style="border: 0; border-top: 1px solid #334155; margin: 24px 0 16px;" />
         <p style="font-size: 11px; color: #64748b; margin: 0; text-align: center;">
-          Sent automatically to cbotworld@gmail.com · CBOT Tournament System
+          Sent automatically to official tournament recipients · CBOT Tournament System
         </p>
       </div>
     `;
 
-    console.log(`[sendFinalStandingsEmail] Dispatching report email (${triggerReason}) to cbotworld@gmail.com...`);
+    // 7. Resolve all recipient email addresses
+    const recipientSet = new Set<string>();
+    recipientSet.add('cbotworld@gmail.com');
+    if (process.env.REPORT_RECIPIENT_EMAIL) {
+      recipientSet.add(process.env.REPORT_RECIPIENT_EMAIL.trim().toLowerCase());
+    }
+    if (smtpFrom && smtpFrom.includes('@')) {
+      recipientSet.add(smtpFrom.trim().toLowerCase());
+    }
+
+    try {
+      const admins = await prisma.user.findMany({
+        where: { role: { in: ['ORGANIZER', 'SUPER_ADMIN'] }, email: { not: null } },
+        select: { email: true },
+      });
+      admins.forEach((a) => {
+        if (a.email && a.email.includes('@')) {
+          recipientSet.add(a.email.trim().toLowerCase());
+        }
+      });
+
+      const teams = await prisma.team.findMany({
+        where: { editionId: targetEditionId },
+        select: { captain: { select: { email: true } } },
+      });
+      teams.forEach((t) => {
+        if (t.captain?.email && t.captain.email.includes('@')) {
+          recipientSet.add(t.captain.email.trim().toLowerCase());
+        }
+      });
+    } catch (recipErr) {
+      console.warn('[sendFinalStandingsEmail] Error querying extra recipients:', recipErr);
+    }
+
+    const recipients = Array.from(recipientSet);
+
+    console.log(`[sendFinalStandingsEmail] Dispatching report email (${triggerReason}) with Excel report to ${recipients.join(', ')}...`);
+
+    const attachments: Array<{ filename: string; content: Buffer; contentType: string }> = [
+      {
+        filename: `${editionSlug}-report.xlsx`,
+        content: excelBuffer,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+    ];
+
+    if (imageBuffer && imageBuffer.length > 0) {
+      attachments.unshift({
+        filename: `${editionSlug}-standings.jpg`,
+        content: imageBuffer,
+        contentType: 'image/jpeg',
+      });
+    }
 
     const info = await transporter.sendMail({
       from: `"CBOT Tournament System" <${smtpFrom}>`,
-      to: 'cbotworld@gmail.com',
+      to: recipients.join(', '),
       subject,
-      text: `${reasonDescription}\n\nPlease find attached the final standings visual banner and the complete 5-sheet tournament Excel report for ${editionTitle}.`,
+      text: `${reasonDescription}\n\nPlease find attached the final standings and the complete 5-sheet tournament Excel report for ${editionTitle}.`,
       html: htmlBody,
-      attachments: [
-        {
-          filename: `${editionSlug}-standings.jpg`,
-          content: imageBuffer,
-          contentType: 'image/jpeg',
-        },
-        {
-          filename: `${editionSlug}-report.xlsx`,
-          content: excelBuffer,
-          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        },
-      ],
+      attachments,
     });
 
     console.log(`[sendFinalStandingsEmail] Email successfully sent! MessageId: ${info.messageId}`);
@@ -634,5 +686,119 @@ export async function sendFinalStandingsEmail({
   } catch (error: any) {
     console.error('[sendFinalStandingsEmail] Failed to send report email:', error);
     return { success: false, error: error?.message || 'Failed to dispatch report email' };
+  }
+}
+
+/**
+ * Automatically inspects the edition stage and match completion status,
+ * and dispatches the final standings and Excel email if qualifiers or finals have finished.
+ */
+export async function checkAndSendStageEndReportEmail(
+  editionId: string,
+  dayNumber?: number,
+): Promise<{ checked: boolean; triggered?: 'QUALIFIER_END' | 'FINALS_END' | null; result?: any }> {
+  try {
+    const edition = await prisma.edition.findUnique({
+      where: { id: editionId },
+      select: { id: true, status: true, totalDays: true, dayDates: true },
+    });
+    if (!edition) return { checked: false };
+
+    // 1. If tournament status is already COMPLETED or FINISHED, ensure finals email was sent
+    if (['COMPLETED', 'FINISHED', 'ARCHIVED'].includes(String(edition.status || '').toUpperCase())) {
+      const res = await sendFinalStandingsEmail({
+        editionId,
+        triggerReason: 'FINALS_END',
+        dayNumber,
+      });
+      return { checked: true, triggered: 'FINALS_END', result: res };
+    }
+
+    // 2. Check stage configuration from system settings
+    const stageSetting = await prisma.systemSetting.findUnique({
+      where: { key: stageConfigKey(editionId) },
+    });
+    if (!stageSetting?.value) return { checked: true, triggered: null };
+
+    let stages: any[] = [];
+    try {
+      const parsed = JSON.parse(stageSetting.value);
+      stages = Array.isArray(parsed?.stages) ? parsed.stages : [];
+    } catch {
+      return { checked: true, triggered: null };
+    }
+
+    const qualStage = stages.find((s) => s.kind === 'QUALIFIER');
+    const finalsStage = stages.find((s) => s.kind === 'FINALS');
+
+    // 3. Check Finals completion
+    if (finalsStage) {
+      const finalsStart = finalsStage.startDay || 0;
+      const finalsEnd = finalsStart + (finalsStage.durationDays || 1) - 1;
+
+      const finalsMatches = await prisma.match.findMany({
+        where: {
+          editionId,
+          OR: [
+            { stage: { contains: 'FINAL', mode: 'insensitive' } },
+            { stage: { contains: 'PLACE', mode: 'insensitive' } },
+            ...(finalsStart > 0 ? [{ round: { gte: finalsStart, lte: finalsEnd } }] : []),
+          ],
+        },
+        select: { id: true, status: true },
+      });
+
+      const hasFinalsMatches = finalsMatches.length > 0;
+      const allFinalsCompleted = hasFinalsMatches && finalsMatches.every((m) => m.status === 'COMPLETED');
+      const isPastFinalsDay = dayNumber ? dayNumber >= finalsEnd : false;
+
+      if (allFinalsCompleted || isPastFinalsDay) {
+        console.log(`[checkAndSendStageEndReportEmail] Finals concluded for edition ${editionId}. Dispatching email and Excel...`);
+        const res = await sendFinalStandingsEmail({
+          editionId,
+          triggerReason: 'FINALS_END',
+          dayNumber,
+        });
+        return { checked: true, triggered: 'FINALS_END', result: res };
+      }
+    }
+
+    // 4. Check Qualifiers completion
+    if (qualStage) {
+      const qualStart = qualStage.startDay || 0;
+      const qualEnd = qualStart + (qualStage.durationDays || 1) - 1;
+
+      const qualMatches = await prisma.match.findMany({
+        where: {
+          editionId,
+          OR: [
+            { stage: { startsWith: 'QUALIFIER', mode: 'insensitive' } },
+            { stage: { contains: 'ELIMINATOR', mode: 'insensitive' } },
+            { stage: { contains: 'SEMI', mode: 'insensitive' } },
+            ...(qualStart > 0 ? [{ round: { gte: qualStart, lte: qualEnd } }] : []),
+          ],
+        },
+        select: { id: true, status: true },
+      });
+
+      const hasQualMatches = qualMatches.length > 0;
+      const allQualCompleted = hasQualMatches && qualMatches.every((m) => m.status === 'COMPLETED');
+      const isPastQualDay = dayNumber ? dayNumber >= qualEnd : false;
+
+      if (allQualCompleted || isPastQualDay) {
+        console.log(`[checkAndSendStageEndReportEmail] Qualifiers concluded for edition ${editionId}. Dispatching email and Excel...`);
+        const res = await sendFinalStandingsEmail({
+          editionId,
+          triggerReason: 'QUALIFIER_END',
+          dayNumber,
+        });
+        return { checked: true, triggered: 'QUALIFIER_END', result: res };
+      }
+    }
+
+    return { checked: true, triggered: null };
+  } catch (err) {
+    console.error('[checkAndSendStageEndReportEmail] Error:', err);
+    return { checked: false };
   }
 }

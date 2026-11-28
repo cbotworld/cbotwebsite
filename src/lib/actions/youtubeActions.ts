@@ -5,6 +5,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { unstable_noStore as noStore, unstable_cache } from 'next/cache';
 import { getWebsiteCmsSite } from '@/lib/website-cms-site';
+import { checkAndSendStageEndReportEmail } from '@/lib/tournament-report-email';
 
 const RETENTION_HOURS = 72; // 72 Hours Retention Window from Day End
 
@@ -143,6 +144,14 @@ export async function stopLiveStreamAction(
         where: { id: stream.matchId },
         data: matchUpdateData,
       }).catch(() => {});
+
+      if (stream.editionId) {
+        try {
+          await checkAndSendStageEndReportEmail(stream.editionId, stream.dayNumber || undefined);
+        } catch (mailErr) {
+          console.error('[endLiveStream] Error checking stage end report email:', mailErr);
+        }
+      }
     }
 
     // Transition YouTube Live Broadcast to complete on YouTube if applicable
