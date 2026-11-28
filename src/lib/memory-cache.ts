@@ -78,3 +78,44 @@ class MemoryCache {
 }
 
 export const memoryCache = new MemoryCache();
+
+/**
+ * Invalidate all tournament-related in-memory caches after any organizer/admin mutation.
+ * Prevents stale reads across stage config, schedules, standings, combis, and mobile APIs.
+ */
+export function invalidateTournamentCaches(options?: {
+  editionId?: string;
+  userId?: string;
+  includeCms?: boolean;
+}) {
+  if (options?.editionId) {
+    memoryCache.invalidate(`edition_by_id_${options.editionId}`);
+    memoryCache.invalidate(`stage_config_${options.editionId}`);
+    memoryCache.invalidate(`edition_schedule_shared_${options.editionId}`);
+  } else {
+    memoryCache.invalidate('edition_by_id_');
+    memoryCache.invalidate('stage_config_');
+    memoryCache.invalidate('edition_schedule_shared_');
+  }
+
+  if (options?.userId) {
+    memoryCache.invalidate(`mobile_profile_${options.userId}`);
+    memoryCache.invalidate(`mobile_matches_${options.userId}`);
+    memoryCache.invalidate(`mobile_scores_${options.userId}`);
+  } else {
+    memoryCache.invalidate('mobile_profile_');
+    memoryCache.invalidate('mobile_matches_');
+    memoryCache.invalidate('mobile_scores_');
+  }
+
+  memoryCache.invalidate('edition_schedule_ctx_');
+  memoryCache.invalidate('public_standings_');
+  memoryCache.invalidate('current_edition_combis');
+  memoryCache.invalidate('public_active_edition_schedule');
+  memoryCache.invalidate('mobile_public_combis');
+  memoryCache.invalidate('mobile_videos_catalog');
+
+  if (options?.includeCms) {
+    memoryCache.invalidate('website_cms_content');
+  }
+}

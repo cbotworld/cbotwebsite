@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { authOptions } from '@/lib/auth';
 import { ensureOfficialDayDates } from '@/lib/edition-day-dates';
-import { memoryCache } from '@/lib/memory-cache';
+import { memoryCache, invalidateTournamentCaches } from '@/lib/memory-cache';
 import { lastCompletedDay, stageConfigKey, stageJustFinishedForAverageReview } from '@/lib/tournament-stages';
 import type { PlayerAverageLogRow, PlayerDayScoreRow, TournamentStageConfig } from '@/types';
 import {
@@ -89,7 +89,7 @@ async function loadStageConfig(editionId: string): Promise<TournamentStageConfig
 }
 
 function revalidateScorePages() {
-  memoryCache.invalidate('public_standings_');
+  invalidateTournamentCaches();
   try {
     revalidatePath(PUBLIC_PLAYER_SCORES_PATH);
     revalidatePath(PUBLIC_STANDINGS_PATH);

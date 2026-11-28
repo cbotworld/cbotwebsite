@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -222,6 +223,7 @@ export default function OrganizerScoresPanel({
   editionTitle?: string;
   editionId?: string;
 }) {
+  const router = useRouter();
   const [userId, setUserId] = React.useState(users[0]?.id || '');
   const [day, setDay] = React.useState(1);
   const [boards, setBoards] = React.useState([emptyBoardDraft()]);
@@ -497,6 +499,7 @@ export default function OrganizerScoresPanel({
       setCellDrafts({});
       setSlamDrafts({});
       await loadDesk();
+      router.refresh();
     } else {
       setMsg(`❌ Failed to save scores: ${res.error || 'Unknown error'}`);
     }
@@ -1182,6 +1185,7 @@ export default function OrganizerScoresPanel({
       setUploadModalOpen(false);
       setMsg(`✅ Successfully updated ${res.count} player scores across edition days (identical/blank scores skipped).`);
       await loadDesk();
+      router.refresh();
     } else {
       setUploadError(res.error || 'Failed to save bulk scores.');
     }
@@ -1760,7 +1764,10 @@ export default function OrganizerScoresPanel({
                   const payload = draftToPayload(boards);
                   const res = await organiserUpsertPlayerDayScore(userId, day, 0, 0, payload, editionId);
                   setMsg(res.success ? 'Saved. Standings will use this score.' : res.error || 'Failed');
-                  if (res.success) await loadDesk();
+                  if (res.success) {
+                    await loadDesk();
+                    router.refresh();
+                  }
                   setBusy(false);
                 }}
                 className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
@@ -1786,7 +1793,10 @@ export default function OrganizerScoresPanel({
                       ? `✅ Day ${day} marked as Walkover for ${playerName}. System will auto-calculate their score.`
                       : res.error || 'Failed to mark walkover.'
                   );
-                  if (res.success) await loadDesk();
+                  if (res.success) {
+                    await loadDesk();
+                    router.refresh();
+                  }
                   setBusy(false);
                 }}
                 className="border-sky-500/40 text-sky-300 hover:bg-sky-500/15 font-bold text-xs gap-1.5"

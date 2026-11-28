@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { revalidatePath, revalidateTag } from 'next/cache';
+import { invalidateTournamentCaches } from '@/lib/memory-cache';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import {
@@ -40,7 +41,8 @@ async function requireOrganizer() {
   return session;
 }
 
-function revalidateSchedulePaths() {
+function revalidateSchedulePaths(editionId?: string) {
+  invalidateTournamentCaches({ editionId });
   revalidateTag('organizer-schedule');
   revalidateTag('edition-combis-data');
   [
@@ -52,7 +54,9 @@ function revalidateSchedulePaths() {
     '/schedule',
     '/combis',
     '/teams-and-players',
+    '/standings',
   ].forEach((path) => revalidatePath(path));
+  revalidatePath('/', 'layout');
 }
 
 async function enrichStagePairingNames(editionId: string, config: TournamentStageConfig): Promise<TournamentStageConfig> {
@@ -112,8 +116,7 @@ export async function generateRoundRobinFixtures(editionId: string, teamsList: a
       }
     }
 
-    revalidatePath('/dashboard/admin');
-    revalidatePath('/fixtures');
+    revalidateSchedulePaths(editionId);
 
     return { success: true, matches: generatedMatches };
   } catch (error) {
@@ -260,8 +263,7 @@ export async function generatePlayoffFixtures(editionId: string, standings: any[
       }
     });
 
-    revalidatePath('/dashboard/admin');
-    revalidatePath('/fixtures');
+    revalidateSchedulePaths(editionId);
 
     return {
       success: true,
@@ -287,8 +289,7 @@ export async function rescheduleFixture(matchId: string, newScheduledTime: strin
       }
     });
     
-    revalidatePath('/dashboard/admin');
-    revalidatePath('/fixtures');
+    revalidateSchedulePaths(match.editionId);
     return { success: true, match };
   } catch (error) {
     return { success: false, error: 'Match fixture not found or update failed' };
@@ -336,9 +337,7 @@ export async function saveScheduledMatches(editionId: string, matchesData: any[]
       createdMatches.push(match);
     }
 
-    revalidatePath('/admin');
-    revalidatePath('/dashboard/organizer');
-    revalidatePath('/fixtures');
+    revalidateSchedulePaths(editionId);
 
     return { success: true, count: createdMatches.length };
   } catch (error: any) {
@@ -520,7 +519,7 @@ export async function saveTournamentStageConfig(
       // format update is best-effort
     }
 
-    revalidateSchedulePaths();
+    revalidateSchedulePaths(editionId);
     return { success: true, config: normalized };
   } catch (error: any) {
     console.error('Failed to save stage config:', error);
@@ -636,7 +635,7 @@ export async function generateStageFixtures(
       create: { key: stageConfigKey(editionId), value: JSON.stringify(config) },
     });
 
-    revalidateSchedulePaths();
+    revalidateSchedulePaths(editionId);
     return { success: true, count: created.count, matches: created.matches, config };
   } catch (error: any) {
     console.error('Failed to generate stage fixtures:', error);
@@ -1007,7 +1006,7 @@ export async function autoScheduleTournamentStages(
       create: { key: stageConfigKey(editionId), value: JSON.stringify(config) },
     });
 
-    revalidateSchedulePaths();
+    revalidateSchedulePaths(editionId);
     if (!createdTotal) {
       return { success: false, error: 'Every remaining stage already has fixtures. Open a stage and auto-schedule it to rebuild that calendar.' };
     }

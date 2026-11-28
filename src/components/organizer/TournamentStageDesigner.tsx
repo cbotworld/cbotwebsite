@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import {
   getEditionStageSnapshot,
   saveTournamentStageConfig,
@@ -309,6 +310,7 @@ export default function TournamentStageDesigner({
   onDaysNeededChange?: (days: number) => void;
   onCalendarSaved?: (dayDates: Record<number, string>) => void;
 }) {
+  const router = useRouter();
   const [config, setConfig] = React.useState<TournamentStageConfig>(() => ({ scheduleMode: 'DIVIDED', stages: [] }));
   const [matches, setMatches] = React.useState<MatchLite[]>([]);
   const [activeIndex, setActiveIndex] = React.useState(0);
@@ -347,24 +349,19 @@ export default function TournamentStageDesigner({
       const lastDone = lastCompletedDay(dayDates);
       const teamCount = res.teams?.length ?? 0;
       const nextConfig = res.config || { scheduleMode: 'DIVIDED', stages: [] };
-      const validTeamIds = new Set((res.teams || []).map((t) => t.id));
+      const validTeamIds = new Set([
+        ...(res.teams || []).map((t) => t.id),
+        ...(res.spocTeams || []).map((t) => t.id),
+      ]);
       nextConfig.stages = (nextConfig.stages || []).map((stage) => {
         if (validTeamIds.size === 0) {
-          return {
-            ...stage,
-            teamCount: 0,
-            matchPairings: [],
-            groups: (stage.groups || []).map((g) => ({
-              ...g,
-              teamIds: (g.teamIds || []).map(() => ''),
-            })),
-          };
+          return stage;
         }
         return {
           ...stage,
-          teamCount: stage.teamCount || validTeamIds.size,
+          teamCount: stage.teamCount || (res.teams?.length ?? validTeamIds.size),
           matchPairings: (stage.matchPairings || []).filter(
-            (p) => (p.team1Id && validTeamIds.has(p.team1Id)) || (p.team2Id && validTeamIds.has(p.team2Id))
+            (p) => (p.team1Id && validTeamIds.has(p.team1Id)) || (p.team2Id && validTeamIds.has(p.team2Id)) || (!p.team1Id && !p.team2Id)
           ),
           groups: (stage.groups || []).map((g) => ({
             ...g,
@@ -962,7 +959,7 @@ export default function TournamentStageDesigner({
     }),
   });
 
-  const persistCalendar = async () => {
+  const persistCalendar = async (skipSnapshotReload = false) => {
     if (!editionId) return { success: false as const, error: 'No edition selected.' };
     const day1 = localStartDate || startDate || dayDates[1];
     if (!day1 && stages.length > 0) return { success: false as const, error: 'Pick a start date first.' };
@@ -971,7 +968,10 @@ export default function TournamentStageDesigner({
     const res = await saveEditionCalendar(editionId, day1, scheduleSpan);
     if (res.success && res.dayDates) {
       onCalendarSaved?.(res.dayDates);
-      void loadSnapshot();
+      if (!skipSnapshotReload) {
+        await loadSnapshot();
+      }
+      router.refresh();
     }
     return res;
   };
@@ -979,7 +979,7 @@ export default function TournamentStageDesigner({
   const handleSaveCalendar = async () => {
     setSavingCalendar(true);
     setMessage(null);
-    const res = await persistCalendar();
+    const res = await persistCalendar(false);
     setSavingCalendar(false);
     if (res.success) {
       setMessage({ type: 'ok', text: 'Start date saved. Every match day now follows this date.' });
@@ -1001,7 +1001,7 @@ export default function TournamentStageDesigner({
     setSaving(true);
     setMessage(null);
     if (stages.length > 0 || startDate || dayDates[1]) {
-      const calendar = await persistCalendar();
+      const calendar = await persistCalendar(true);
       if (!calendar.success && stages.length > 0) {
         setSaving(false);
         setMessage({ type: 'err', text: calendar.error || 'Failed to save the start date.' });
@@ -1016,6 +1016,7 @@ export default function TournamentStageDesigner({
         type: 'ok',
         text: stages.length === 0 ? 'Tournament design cleared (blank edition saved).' : 'Start date and tournament stage design saved.',
       });
+      router.refresh();
     } else {
       setMessage({ type: 'err', text: res.error || 'Failed to save stage design.' });
     }

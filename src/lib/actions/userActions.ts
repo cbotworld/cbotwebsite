@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
+import { invalidateTournamentCaches } from '@/lib/memory-cache';
 import { DELETED_USERNAMES } from '@/lib/mock-data';
 
 export async function generateUserCredentials(data: {
@@ -94,6 +95,7 @@ export async function generateUserCredentials(data: {
       }
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/players');
     revalidatePath('/leaderboard');
@@ -226,6 +228,7 @@ export async function updatePlayerProfileDetails(userId: string, data: {
       }
     }
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/players');
     revalidatePath('/leaderboard');
@@ -320,6 +323,7 @@ export async function updateMyProfile(data: {
       },
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/player');
 
     return { success: true, user: { ...updated, pin: undefined } };
@@ -364,6 +368,7 @@ export async function deletePlayer(userId: string) {
 
     DELETED_USERNAMES.add(userId.toLowerCase());
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/players');
     revalidatePath('/leaderboard');

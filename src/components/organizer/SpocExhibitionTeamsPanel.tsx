@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import { addOrUpdateSpocTeam, deleteSpocTeam, updateSpocTeamRoster } from '@/lib/actions/spocTeamActions';
 import { isMainTournamentTeam } from '@/lib/spoc-teams';
 import { Badge } from '@/components/ui/badge';
@@ -173,6 +174,7 @@ function SpocTeamFormFields({
 }
 
 export default function SpocExhibitionTeamsPanel({ editionId, teams, allTeams, usersList, onTeamsChange }: Props) {
+  const router = useRouter();
   const [addOpen, setAddOpen] = React.useState(false);
   const [editOpen, setEditOpen] = React.useState(false);
   const [editingTeam, setEditingTeam] = React.useState<any | null>(null);
@@ -287,6 +289,7 @@ export default function SpocExhibitionTeamsPanel({ editionId, teams, allTeams, u
       upsertTeamInList(res.team);
       setAddOpen(false);
       resetForm();
+      router.refresh();
     } else {
       alert(res.error || 'Failed to create Spoc team');
     }
@@ -308,6 +311,7 @@ export default function SpocExhibitionTeamsPanel({ editionId, teams, allTeams, u
       upsertTeamInList(res.team);
       setEditOpen(false);
       resetForm();
+      router.refresh();
     } else {
       alert(res.error || 'Failed to update Spoc team');
     }
@@ -316,8 +320,10 @@ export default function SpocExhibitionTeamsPanel({ editionId, teams, allTeams, u
   const handleDelete = async (team: any) => {
     if (!confirm(`Delete Spoc exhibition team "${team.name}"?`)) return;
     const res = await deleteSpocTeam(team.id);
-    if (res.success) removeTeamFromList(team.id);
-    else alert(res.error || 'Failed to delete team');
+    if (res.success) {
+      removeTeamFromList(team.id);
+      router.refresh();
+    } else alert(res.error || 'Failed to delete team');
   };
 
   const handleDownloadSpocTeamsCsv = () => {

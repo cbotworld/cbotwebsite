@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
+import { invalidateTournamentCaches } from '@/lib/memory-cache';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import {
@@ -465,6 +466,7 @@ export async function updateEdition(editionId: string, formData: FormData) {
       },
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/', 'layout');
 
@@ -589,6 +591,7 @@ export async function saveEditionCalendar(editionId: string, day1: string, total
       }
     }
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/player');
     revalidatePath('/dashboard/captain');
@@ -624,6 +627,7 @@ export async function updateEditionBranding(
         ...(data.posterUrl !== undefined && { posterUrl: data.posterUrl }),
       },
     });
+    invalidateTournamentCaches();
     revalidatePath('/');
     revalidatePath('/dashboard/organizer');
     return { success: true, edition: updated };
@@ -651,6 +655,7 @@ export async function updateTeamBranding(
         ...(data.logo !== undefined && { logo: data.logo }),
       },
     });
+    invalidateTournamentCaches();
     revalidatePath('/');
     revalidatePath('/dashboard/organizer');
     return { success: true, team: updated };
@@ -681,6 +686,7 @@ export async function updateEditionStatus(editionId: string, status: string) {
       }
     }
     
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath(`/editions/${updated.slug}`);
     
@@ -808,11 +814,13 @@ export async function addOrUpdateEditionTeam(data: {
       }
     }
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/teams');
     revalidatePath('/teams-and-players');
     // The homepage marquee and fixtures render team posters and are ISR-cached,
     // so they have to be invalidated too or a new logo stays hidden for an hour.
+    invalidateTournamentCaches();
     revalidatePath('/', 'layout');
 
     return { success: true, team: teamRecord, isNew: !existing };
@@ -947,11 +955,13 @@ export async function updateTeamRosterAndCaptain(data: {
       }
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/teams');
     revalidatePath('/teams-and-players');
     // The homepage marquee and fixtures render team posters and are ISR-cached,
     // so they have to be invalidated too or a new logo stays hidden for an hour.
+    invalidateTournamentCaches();
     revalidatePath('/', 'layout');
 
     return { success: true, team: finalTeam };
@@ -1380,6 +1390,7 @@ export async function autoAssignPlayersToTeams(
       }
     }
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/captain');
     revalidatePath('/teams');
@@ -1456,6 +1467,7 @@ export async function assignSpocsAsTeamCaptains(editionId: string) {
       }
     }
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/captain');
     revalidatePath('/teams');
@@ -1490,11 +1502,13 @@ export async function deleteTeam(teamId: string) {
       where: { id: teamId }
     });
     await syncCaptainRole({ previousCaptainId: doomed?.captainId || null });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/teams');
     revalidatePath('/teams-and-players');
     // The homepage marquee and fixtures render team posters and are ISR-cached,
     // so they have to be invalidated too or a new logo stays hidden for an hour.
+    invalidateTournamentCaches();
     revalidatePath('/', 'layout');
     return { success: true };
   } catch (error) {
@@ -1668,6 +1682,7 @@ export async function startNewTournament(opts: {
       });
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/', 'layout');
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/player');

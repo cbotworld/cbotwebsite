@@ -642,6 +642,7 @@ export default function OrganizerClient({
     const res = await openRegistration(selectedEditionId);
     if (res.success && res.edition) {
       setEditions((prev) => prev.map((e) => (e.id === res.edition.id ? { ...e, ...res.edition, participants: res.edition.participants ?? e.participants } : e)));
+      router.refresh();
     } else {
       alert(res.error || 'Failed to open registration.');
     }
@@ -654,6 +655,7 @@ export default function OrganizerClient({
     const res = await closeRegistration(selectedEditionId);
     if (res.success && res.edition) {
       setEditions((prev) => prev.map((e) => (e.id === res.edition.id ? { ...e, ...res.edition, participants: res.edition.participants ?? e.participants } : e)));
+      router.refresh();
     } else {
       alert(res.error || 'Failed to close registration.');
     }
@@ -858,7 +860,9 @@ export default function OrganizerClient({
 
     const res = await updateEdition(selectedEditionId, formData);
     if (res.success && res.edition) {
+      calendarSeedRef.current = { editionId: selectedEditionId, start: startDateRef.current };
       setEditions((prev) => prev.map((ed) => (ed.id === res.edition!.id ? { ...ed, ...res.edition, participants: res.edition!.participants ?? ed.participants } : ed)));
+      router.refresh();
       alert('🏆 Tournament schedule & rounds configuration saved successfully to the database!');
     } else {
       alert('⚠️ Failed to save configuration: ' + (res.error || 'Unknown error'));
@@ -988,6 +992,9 @@ export default function OrganizerClient({
       setNewTeamTag('');
       setNewTeamLogo('');
       setNewTeamPlayerIds([]);
+      router.refresh();
+    } else {
+      alert(res.error || 'Failed to create team. Please try again.');
     }
     setIsSubmitting(false);
   };
@@ -1166,6 +1173,7 @@ export default function OrganizerClient({
             : t
         )
       );
+      router.refresh();
     } else {
       // Without this the optimistic roster above would linger on screen and
       // only look wrong after a reload.
@@ -1235,8 +1243,10 @@ export default function OrganizerClient({
     const res = await updateEdition(selectedEditionId, formData);
     if (res.success && res.edition) {
       setEditions((prev) => prev.map((ed) => (ed.id === res.edition!.id ? { ...ed, ...res.edition, participants: res.edition!.participants ?? ed.participants } : ed)));
+      router.refresh();
     } else if (!res.success) {
       alert('⚠️ Failed to save edition changes: ' + (res.error || 'Unknown error. Please try again.'));
+      router.refresh();
     }
   };
 
@@ -1278,6 +1288,7 @@ export default function OrganizerClient({
           return [newUserObj, ...prev];
         });
       }
+      router.refresh();
     } else {
       setGenCredsError(res.error || 'Failed to generate credentials. Please try again.');
     }
@@ -1391,13 +1402,35 @@ export default function OrganizerClient({
     });
 
     if (res.user) {
+      const updatedUser = res.user;
       setUsersList((prev) =>
         prev.map((u) =>
           u.id === editingUser.id || u.username.toLowerCase() === updatedUsername
-            ? { ...u, ...res.user }
+            ? { ...u, ...updatedUser }
             : u
         )
       );
+      setEditions((prev) =>
+        prev.map((ed) => ({
+          ...ed,
+          participants: Array.isArray(ed.participants)
+            ? ed.participants.map((p: any) => (p.userId === updatedUser.id ? { ...p, user: { ...p.user, ...updatedUser } } : p))
+            : ed.participants,
+        }))
+      );
+      setTeamsList((prev) =>
+        prev.map((t) => ({
+          ...t,
+          captain: t.captain?.id === updatedUser.id ? { ...t.captain, ...updatedUser } : t.captain,
+          members: Array.isArray(t.members)
+            ? t.members.map((m: any) => (m.userId === updatedUser.id || m.user?.id === updatedUser.id ? { ...m, user: { ...m.user, ...updatedUser } } : m))
+            : t.members,
+        }))
+      );
+      router.refresh();
+    } else if (!res.success) {
+      alert(res.error || 'Failed to update player profile.');
+      router.refresh();
     }
     setIsSubmitting(false);
   };
@@ -1434,7 +1467,25 @@ export default function OrganizerClient({
 
     const res = await updatePlayerProfileDetails(usr.id, payload);
     if (res.success && res.user) {
-      setUsersList((prev) => prev.map((u) => (u.id === usr.id ? { ...u, ...res.user } : u)));
+      const updatedUser = res.user;
+      setUsersList((prev) => prev.map((u) => (u.id === usr.id ? { ...u, ...updatedUser } : u)));
+      setEditions((prev) =>
+        prev.map((ed) => ({
+          ...ed,
+          participants: Array.isArray(ed.participants)
+            ? ed.participants.map((p: any) => (p.userId === usr.id ? { ...p, user: { ...p.user, ...updatedUser } } : p))
+            : ed.participants,
+        }))
+      );
+      setTeamsList((prev) =>
+        prev.map((t) => ({
+          ...t,
+          members: Array.isArray(t.members)
+            ? t.members.map((m: any) => (m.userId === usr.id || m.user?.id === usr.id ? { ...m, user: { ...m.user, ...updatedUser } } : m))
+            : t.members,
+        }))
+      );
+      router.refresh();
     } else if (!res.success) {
       setUsersList((prev) =>
         prev.map((u) =>
@@ -1478,6 +1529,7 @@ export default function OrganizerClient({
 
     // 2. Persist to server backend
     await deletePlayer(deletingUser.id);
+    router.refresh();
     setIsSubmitting(false);
   };
 
@@ -1497,6 +1549,7 @@ export default function OrganizerClient({
 
     // 2. Persist to server backend
     await deleteTeam(deletingTeam.id);
+    router.refresh();
     setIsSubmitting(false);
   };
 

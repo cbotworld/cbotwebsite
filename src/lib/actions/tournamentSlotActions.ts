@@ -2,6 +2,7 @@
 
 import { getServerSession } from 'next-auth';
 import { revalidatePath } from 'next/cache';
+import { invalidateTournamentCaches } from '@/lib/memory-cache';
 import nodemailer from 'nodemailer';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -192,6 +193,7 @@ export async function ensureTournamentSlots() {
       await cloneEditionBlueprint(slotA.id, slotB.id);
     }
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     return { success: true as const, slotA, slotB };
   } catch (error) {
@@ -214,6 +216,7 @@ export async function openRegistration(editionId: string) {
       data: { status: 'REGISTRATION_OPEN', registrationEndDate: null },
       include: editionInclude,
     });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/tournaments');
     revalidatePath('/', 'layout');
@@ -239,6 +242,7 @@ export async function closeRegistration(editionId: string) {
       data: { status: nextStatus },
       include: editionInclude,
     });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/tournaments');
     revalidatePath('/', 'layout');
@@ -306,6 +310,7 @@ export async function publishTournament(draftEditionId: string) {
     await archiveEditionsBefore(published.id, published.number);
     await cloneEditionBlueprint(published.id, resetLive.id);
 
+    invalidateTournamentCaches();
     revalidatePath('/', 'layout');
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/player');
@@ -382,6 +387,7 @@ export async function addEnrolledPlayer(editionId: string, userId: string) {
       include: participantUserSelect,
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     return { success: true as const, participant };
   } catch (error) {
@@ -396,6 +402,7 @@ export async function removeEnrolledPlayer(editionId: string, userId: string) {
 
   try {
     await prisma.editionParticipant.delete({ where: { editionId_userId: { editionId, userId } } });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     return { success: true as const, removedUserId: userId };
   } catch (error) {
@@ -417,6 +424,7 @@ export async function updateGradeAverage(editionId: string, userId: string, grad
       },
       include: participantUserSelect,
     });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     return { success: true as const, participant };
   } catch (error) {
@@ -435,6 +443,7 @@ export async function updateEnrolledPlayerSpoc(editionId: string, userId: string
       data: { isSpoc: Boolean(isSpoc) },
       include: participantUserSelect,
     });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     return { success: true as const, participant };
   } catch (error) {
@@ -457,6 +466,7 @@ export async function pullCurrentAverageAsGrade(editionId: string, userId: strin
       data: { gradeAverage, gradeAverageLocked: false },
       include: participantUserSelect,
     });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     return { success: true as const, participant };
   } catch (error) {
@@ -547,6 +557,7 @@ export async function enrollCurrentUser(
       },
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/');
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/player');
@@ -880,6 +891,7 @@ export async function verifyParticipantPayment(editionId: string, userId: string
       }
     }
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/player');
     return {
@@ -930,6 +942,7 @@ export async function updateMyPaymentTransactionId(editionId: string, paymentTra
       },
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/player');
     revalidatePath('/dashboard/organizer');
     return { success: true as const, participant: updated };

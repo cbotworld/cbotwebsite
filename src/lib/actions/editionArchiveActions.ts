@@ -2,6 +2,7 @@
 
 import { getServerSession } from 'next-auth';
 import { revalidatePath } from 'next/cache';
+import { invalidateTournamentCaches } from '@/lib/memory-cache';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { resolveCurrentEdition } from '@/lib/current-edition';
@@ -141,6 +142,7 @@ export async function emptyEditionTournamentData(editionId: string, confirmation
       });
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/', 'layout');
     revalidatePath('/dashboard/organizer');
     revalidatePath('/dashboard/player');

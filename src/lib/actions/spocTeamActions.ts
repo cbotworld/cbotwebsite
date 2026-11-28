@@ -2,6 +2,7 @@
 
 import { getServerSession } from 'next-auth';
 import { revalidatePath } from 'next/cache';
+import { invalidateTournamentCaches } from '@/lib/memory-cache';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { TEAM_TYPE_SPOC } from '@/lib/spoc-teams';
@@ -109,6 +110,7 @@ export async function addOrUpdateSpocTeam(data: {
       },
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/teams');
     revalidatePath('/teams-and-players');
@@ -175,6 +177,7 @@ export async function updateSpocTeamRoster(data: {
       },
     });
 
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/teams');
     revalidatePath('/teams-and-players');
@@ -198,6 +201,7 @@ export async function deleteSpocTeam(teamId: string) {
 
     await prisma.team.delete({ where: { id: teamId } });
     await syncCaptainRole({ previousCaptainId: team.captainId });
+    invalidateTournamentCaches();
     revalidatePath('/dashboard/organizer');
     revalidatePath('/teams');
     revalidatePath('/teams-and-players');
