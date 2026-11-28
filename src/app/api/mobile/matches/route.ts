@@ -4,6 +4,7 @@ import { resolveTeamFace } from '@/lib/team-identity';
 import { stageConfigKey } from '@/lib/tournament-stages';
 import { memoryCache } from '@/lib/memory-cache';
 import { toStorageProxyUrl } from '@/lib/supabase';
+import { resolveCurrentEditionRecord, isAdvancePlayEdition } from '@/lib/current-edition';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -50,10 +51,14 @@ export async function GET(request: NextRequest) {
         targetEdition = await prisma.edition.findUnique({ where: { id: requestedEditionId } });
       } else if (requestedSlot === 'B') {
         targetEdition = await prisma.edition.findFirst({ where: { slot: 'B' } });
+      } else {
+        targetEdition = await resolveCurrentEditionRecord();
       }
 
-    if (requestedSlot === 'B' || (targetEdition && targetEdition.slot === 'B')) {
-      const edition = targetEdition || await prisma.edition.findFirst({ where: { slot: 'B' } });
+      const isAdvancePlay = requestedSlot === 'B' || (targetEdition && targetEdition.slot === 'B') || isAdvancePlayEdition(targetEdition);
+
+      if (isAdvancePlay && targetEdition) {
+        const edition = targetEdition;
       if (edition) {
         let hasStages = false;
         const stageSetting = await prisma.systemSetting.findUnique({

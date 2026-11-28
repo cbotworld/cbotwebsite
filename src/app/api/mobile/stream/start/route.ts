@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { stageConfigKey } from '@/lib/tournament-stages';
+import { resolveCurrentEditionRecord } from '@/lib/current-edition';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
     } else if (requestedSlot === 'B') {
       edition = await prisma.edition.findFirst({ where: { slot: 'B' } });
     } else {
-      edition = await prisma.edition.findFirst({ where: { slot: 'A', status: 'IN_PROGRESS' } });
+      edition = await resolveCurrentEditionRecord();
     }
 
     if (!edition) {

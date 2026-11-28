@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
+import { addDaysIsoDate } from '@/lib/combi-cutoff';
 
 export type CurrentEditionRef = {
   id: string;
@@ -197,6 +198,48 @@ export async function resolveEditionBySlotOrId(opts?: {
   return resolveCurrentEditionRecord();
 }
 
+export function isAdvancePlayEdition(
+  edition: {
+    slot?: string | null;
+    dayDates?: string | null;
+    tournamentStartDate?: Date | string | null;
+    status?: string | null;
+  } | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  if (!edition) return false;
+  const slotUpper = String(edition.slot || '').toUpperCase();
+  if (slotUpper === 'B' || slotUpper === 'NEXT') return true;
+
+  // For current edition (Slot A or active edition):
+  // If Day 1 match window has not arrived yet, advance play is allowed!
+  let day1DateStr: string | null = null;
+  if (edition.dayDates) {
+    try {
+      const parsed = typeof edition.dayDates === 'string' ? JSON.parse(edition.dayDates) : edition.dayDates;
+      if (parsed && typeof parsed === 'object' && parsed[1]) {
+        day1DateStr = String(parsed[1]);
+      }
+    } catch {}
+  }
+  if (!day1DateStr && edition.tournamentStartDate) {
+    const d = new Date(edition.tournamentStartDate);
+    if (!isNaN(d.getTime())) {
+      day1DateStr = d.toISOString().slice(0, 10);
+    }
+  }
+
+  if (day1DateStr) {
+    const prevDate = addDaysIsoDate(day1DateStr, -1);
+    const startMs = new Date(`${prevDate}T20:00:00+05:30`).getTime();
+    if (Number.isFinite(startMs) && nowMs < startMs) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export async function resolvePlayerTournamentOptions(userId: string) {
   const live = await resolveCurrentEdition();
   const next = await resolveNextEdition();
@@ -223,6 +266,8 @@ export async function resolvePlayerTournamentOptions(userId: string) {
   const liveParticipant = liveRecord?.participants?.[0];
   const nextParticipant = nextRecord?.participants?.[0];
 
+  const currentIsAdvance = isAdvancePlayEdition(liveRecord);
+
   return {
     currentTournament: liveRecord
       ? {
@@ -235,9 +280,9 @@ export async function resolvePlayerTournamentOptions(userId: string) {
           totalDays: liveRecord.totalDays,
           isEnrolled: Boolean(liveParticipant),
           teamId: liveParticipant?.team?.id || null,
-          teamName: liveParticipant?.team?.name || null,
-          teamTag: liveParticipant?.team?.tag || null,
-          isAdvancePlay: false as const,
+          teamName: liveParticipant?.team?.name || (currentIsAdvance ? 'TBD (Advance Play)' : null),
+          teamTag: liveParticipant?.team?.tag || (currentIsAdvance ? 'TBD' : null),
+          isAdvancePlay: currentIsAdvance,
         }
       : null,
     nextTournament: nextRecord

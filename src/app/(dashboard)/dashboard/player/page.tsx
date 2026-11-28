@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import PlayerClient from './PlayerClient';
 import { TEAM_TYPE_SPOC, spocTeamMembersFromTeam } from '@/lib/spoc-teams';
 import { getWebsiteCmsContent } from '@/lib/actions/websiteCmsActions';
-import { resolveCurrentEditionRecord } from '@/lib/current-edition';
+import { resolveCurrentEditionRecord, isAdvancePlayEdition } from '@/lib/current-edition';
 import { getMyRegistrationEnrollment } from '@/lib/actions/tournamentSlotActions';
 import { gradingSettingKey } from '@/lib/grading';
 import { extractGradeAndTargetMaps } from '@/lib/actions/playerScoreActions';
@@ -67,7 +67,7 @@ export default async function PlayerPage() {
     : null;
 
   // Fallback: player team may be on the live cup even when slot tags are stale in DB.
-  if (player && !editionParticipant?.team) {
+  if (player && !editionParticipant) {
     editionParticipant = await prisma.editionParticipant.findFirst({
       where: { userId: player.id, teamId: { not: null } },
       include: participantInclude,
@@ -78,8 +78,18 @@ export default async function PlayerPage() {
     }
   }
 
-  const team = editionParticipant?.team || null;
-  const teammates = team?.members?.map((m: any) => m.user) || [];
+  const isCurrentAdvance = isAdvancePlayEdition(activeEdition);
+  const fallbackAdvanceTeam = (player && isCurrentAdvance && editionParticipant)
+    ? {
+        id: 'advance',
+        name: player.name || player.username || 'Advance Play',
+        tag: 'ADV',
+        logo: null,
+      }
+    : null;
+
+  const team = editionParticipant?.team || fallbackAdvanceTeam;
+  const teammates = (team as any)?.members?.map((m: any) => m.user) || [];
 
   const [spocMembership, spocCaptainTeam] = player
     ? await Promise.all([

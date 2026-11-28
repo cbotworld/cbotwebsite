@@ -39,7 +39,7 @@ import { PUBLIC_PLAYER_SCORES_PATH, PUBLIC_STANDINGS_PATH } from '@/lib/website-
 import { combiCalendarDate, isCombiSubmissionLocked, normalizeDayDates, toCalendarDate, type DayDatesInput } from '@/lib/combi-cutoff';
 import { buildStageStandingBlocks, pairingsFromStages, placementRanking } from '@/lib/team-standings';
 import { computeEventWinsMap, countEventWinsForPlayer, editionProfileStats, rankPlayers } from '@/lib/player-ranking';
-import { resolveCurrentEdition } from '@/lib/current-edition';
+import { resolveCurrentEdition, isAdvancePlayEdition } from '@/lib/current-edition';
 import { gradingSettingKey, parseGradingGrid, resolveTargetForCell } from '@/lib/grading';
 import { resolveDayWalkoversAndScores, type WalkoverCalcBreakdown } from '@/lib/walkover-scoring';
 
@@ -69,7 +69,7 @@ export async function loadEditionById(editionId?: string | null) {
   return await memoryCache.getOrSet(`edition_by_id_${editionId}`, 180, async () => {
     const edition = await prisma.edition.findUnique({
       where: { id: editionId },
-      select: { id: true, title: true, number: true, dayDates: true, totalDays: true, status: true, tournamentStartDate: true },
+      select: { id: true, title: true, number: true, dayDates: true, totalDays: true, status: true, tournamentStartDate: true, slot: true },
     });
     return ensureOfficialDayDates(edition);
   });
@@ -90,11 +90,13 @@ async function loadStageConfig(editionId: string): Promise<TournamentStageConfig
 
 function revalidateScorePages() {
   memoryCache.invalidate('public_standings_');
-  revalidatePath(PUBLIC_PLAYER_SCORES_PATH);
-  revalidatePath(PUBLIC_STANDINGS_PATH);
-  revalidatePath('/dashboard/player');
-  revalidatePath('/dashboard/captain');
-  revalidatePath('/dashboard/organizer');
+  try {
+    revalidatePath(PUBLIC_PLAYER_SCORES_PATH);
+    revalidatePath(PUBLIC_STANDINGS_PATH);
+    revalidatePath('/dashboard/player');
+    revalidatePath('/dashboard/captain');
+    revalidatePath('/dashboard/organizer');
+  } catch {}
 }
 
 async function upsertDayScore(opts: {
@@ -286,7 +288,7 @@ export async function submitPlayerDayScoreForUser(
   if (!Number.isInteger(day) || day < 1 || day > maxDay) return { success: false as const, error: 'Invalid day.' };
 
   const live = await resolveCurrentEdition();
-  const isAdvancePlay = edition.id !== live?.id;
+  const isAdvancePlay = edition.id !== live?.id || isAdvancePlayEdition(edition);
 
   if (isAdvancePlay && stages.length === 0) {
     return { success: false as const, error: 'Tournament stages have not been scheduled yet for this edition.' };
@@ -658,7 +660,7 @@ export async function getMyDayScoresForUser(
   }
 
   const live = await resolveCurrentEdition();
-  const isAdvancePlay = edition.id !== live?.id;
+  const isAdvancePlay = edition.id !== live?.id || isAdvancePlayEdition(edition);
 
   const [stagesConfig, participant, gradingSetting, editionParticipants, targetLogs, user] = await Promise.all([
     loadStageConfig(edition.id),

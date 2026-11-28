@@ -16,7 +16,7 @@ import { getWebsiteCmsSite } from '@/lib/website-cms-site';
 import { isCombiSubmissionLocked } from '@/lib/combi-cutoff';
 import { isDayScorePublished } from '@/lib/day-scoring';
 import { isSpocExhibitionTeam } from '@/lib/spoc-teams';
-import { resolveCurrentEditionRecord, resolvePlayerTournamentOptions, resolveEditionBySlotOrId } from '@/lib/current-edition';
+import { resolveCurrentEditionRecord, resolvePlayerTournamentOptions, resolveEditionBySlotOrId, isAdvancePlayEdition } from '@/lib/current-edition';
 import { resolveEffectiveTeamCombi } from '@/lib/combi-fallback';
 import { gradingSettingKey, parseGradingGrid, computePlayerGradeUpdates } from '@/lib/grading';
 import { memoryCache } from '@/lib/memory-cache';
@@ -103,12 +103,13 @@ export async function getPlayerMatchSchedule(
     opts?.editionSlot === 'B' || opts?.editionSlot === 'A'
       ? opts.editionSlot
       : 'A';
-  const isAdvancePlay = activeSlot === 'B';
 
   const edition = await resolveEditionBySlotOrId({
     slot: activeSlot,
     editionId: opts?.editionId,
   });
+
+  const isAdvancePlay = activeSlot === 'B' || isAdvancePlayEdition(edition);
 
   const cmsSite = await getWebsiteCmsSite();
   const fallbackEditionTitle = `${cmsSite.shortName} ${cmsSite.editionLabel}`;

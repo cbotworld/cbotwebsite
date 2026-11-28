@@ -110,18 +110,6 @@ export default function PlayerClient({
     };
   }, [sessionUser, initialPlayer]);
 
-  const hasBothPlayerTeams = Boolean(initialTeam && initialSpocTeam);
-  const [playerView, setPlayerView] = React.useState<'main' | 'spoc'>(
-    initialTeam ? 'main' : initialSpocTeam ? 'spoc' : 'main',
-  );
-  const currentTeam =
-    playerView === 'spoc' && initialSpocTeam ? initialSpocTeam : initialTeam || null;
-  const teammates =
-    playerView === 'spoc' && initialSpocMembers.length
-      ? initialSpocMembers
-      : initialTeammates.length > 0
-        ? initialTeammates
-        : currentTeam?.members?.map((m: any) => m.user) || [];
   const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [activeTournamentSlot, setActiveTournamentSlot] = React.useState<'A' | 'B'>('A');
   const [dayBoards, setDayBoards] = React.useState([emptyBoardDraft()]);
@@ -129,6 +117,30 @@ export default function PlayerClient({
   const [dayScoreBusy, setDayScoreBusy] = React.useState(false);
   const [myDayInfo, setMyDayInfo] = React.useState<any>(null);
   const [selectedScoreDay, setSelectedScoreDay] = React.useState(1);
+
+  const hasBothPlayerTeams = Boolean(initialTeam && initialSpocTeam);
+  const [playerView, setPlayerView] = React.useState<'main' | 'spoc'>(
+    initialTeam ? 'main' : initialSpocTeam ? 'spoc' : 'main',
+  );
+  const currentTeam = React.useMemo(() => {
+    if (playerView === 'spoc' && initialSpocTeam) return initialSpocTeam;
+    if (initialTeam) return initialTeam;
+    if (myDayInfo?.isAdvancePlay && (myDayInfo?.isEnrolled || registrationEnrollment)) {
+      return {
+        id: 'advance',
+        name: initialPlayer?.name || initialPlayer?.username || 'Advance Play',
+        tag: 'ADV',
+        logo: null,
+      };
+    }
+    return null;
+  }, [playerView, initialSpocTeam, initialTeam, myDayInfo, registrationEnrollment, initialPlayer]);
+  const teammates =
+    playerView === 'spoc' && initialSpocMembers.length
+      ? initialSpocMembers
+      : initialTeammates.length > 0
+        ? initialTeammates
+        : currentTeam?.members?.map((m: any) => m.user) || [];
 
   React.useEffect(() => {
     getMyDayScores(undefined, activeTournamentSlot).then((res) => setMyDayInfo(res)).catch(() => {});
@@ -467,6 +479,11 @@ export default function PlayerClient({
         >
           <Trophy className="h-3.5 w-3.5" />
           <span>CURRENT EDITION {currentEditionInfo?.number ? `#${currentEditionInfo.number}` : ''}</span>
+          {myDayInfo?.isAdvancePlay && activeTournamentSlot === 'A' && (
+            <Badge variant="outline" className="text-[9px] bg-slate-950/20 text-slate-950 border-slate-950/30 px-1.5 py-0 font-bold">
+              ADVANCE PLAY
+            </Badge>
+          )}
         </button>
         <button
           type="button"
@@ -583,16 +600,21 @@ export default function PlayerClient({
                     {currentEditionInfo?.number ? `CBOT ${currentEditionInfo.number} EDITION` : `${shortName} ${editionLabel}`}
                   </div>
                   <div className="text-base font-black text-foreground leading-tight">
-                    {currentTeam.name} — Match schedule
+                    {currentTeam.name} — {myDayInfo?.isAdvancePlay ? 'Advance Match Schedule' : 'Match schedule'}
                   </div>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 text-[10px]">
+                {myDayInfo?.isAdvancePlay && (
+                  <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-cyan-500/15 text-cyan-400 font-bold border border-cyan-500/30">
+                    <Sparkles className="h-3 w-3" /> Advance Play Active
+                  </span>
+                )}
                 <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/15 text-amber-400 font-bold border border-amber-500/20">
                   <Video className="h-3 w-3" /> GO LIVE — CBOT mobile app only
                 </span>
                 <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-muted/40 text-muted-foreground font-bold border border-border">
-                  <Lock className="h-3 w-3" /> Next day unlocks after an app Go Live on the previous day
+                  <Lock className="h-3 w-3" /> Next day unlocks after Go Live or Day Score on previous day
                 </span>
               </div>
             </div>
@@ -923,18 +945,18 @@ export default function PlayerClient({
                 </div>
               </div>
               <CardDescription className="pt-2">
-                {activeTournamentSlot === 'B'
-                  ? 'Play your advance matches day-by-day in sequence for the next edition. Scores will automatically align with your team once teams and combis are published.'
+                {activeTournamentSlot === 'B' || myDayInfo?.isAdvancePlay
+                  ? 'Play your advance matches day-by-day in sequence. Scores will automatically align with your team once teams and combis are published.'
                   : 'Choose a day. If you already submitted boards, they load here so you can update them until 9:00pm IST.'}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 max-w-xl">
-              {activeTournamentSlot === 'B' && (
+              {(activeTournamentSlot === 'B' || myDayInfo?.isAdvancePlay) && (
                 <div className="p-3 rounded-xl bg-violet-500/10 border border-violet-500/30 text-xs font-medium text-violet-200 flex items-start gap-2">
                   <Sparkles className="h-4 w-4 text-violet-400 shrink-0 mt-0.5" />
                   <div>
                     <span className="font-bold text-violet-300">Advance Match Play Enabled:</span> You are entering scores for{' '}
-                    <strong className="text-white">{myDayInfo?.editionTitle || 'Next Tournament'}</strong>. Days unlock in sequence (Day 1..{myDayInfo?.maxDay || 10}).
+                    <strong className="text-white">{myDayInfo?.editionTitle || 'Tournament'}</strong>. Days unlock in sequence (Day 1..{myDayInfo?.maxDay || 10}).
                   </div>
                 </div>
               )}
