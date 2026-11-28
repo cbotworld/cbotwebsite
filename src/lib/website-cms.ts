@@ -228,7 +228,7 @@ export type WebsiteCmsContent = {
 };
 
 const DEFAULT_GOLD_SPONSORS: NamedSponsor[] = [
-  { id: 'scrapplique', name: 'Scrapplique Galore', imageUrl: '/sponsors/scrapplique-galore-logo.png', sortOrder: 0 },
+  { id: 'scrapplique', name: 'Scrapplique Galore', imageUrl: '/partner-logos/scrapplique-galore-logo.png', sortOrder: 0 },
   { id: 'packiya', name: 'Packiya', imageUrl: 'https://www.cbotworld.com/api/storage/teams/1790795824910_1790795823505.jpg', sortOrder: 1 },
   { id: 'abhijit', name: 'Abhijit', imageUrl: 'https://www.cbotworld.com/api/storage/teams/1790795840683_1790795839348.jpg', sortOrder: 2 },
   { id: 'manoj', name: 'Manoj PS', imageUrl: 'https://www.cbotworld.com/api/storage/teams/1790795849464_1790795848128.jpg', sortOrder: 3 },
@@ -363,16 +363,16 @@ export const DEFAULT_WEBSITE_CMS: WebsiteCmsContent = {
       {
         id: 'neelamani',
         name: 'Neelamani Foundation',
-        logoUrl: '/sponsors/neelamani-logo.jpg',
+        logoUrl: '/partner-logos/neelamani-logo.jpg',
         layout: 'round',
         accent: 'emerald',
-        posterUrl: '/sponsors/neelamani-poster.jpg',
+        posterUrl: '/partner-logos/neelamani-poster.jpg',
         sortOrder: 0,
       },
       {
         id: 'synco',
         name: 'SYNCO Sports',
-        logoUrl: '/sponsors/synco-logo.png',
+        logoUrl: '/partner-logos/synco-logo.png',
         websiteUrl: 'https://syncoshop.com/',
         layout: 'rect',
         accent: 'rose',
@@ -381,7 +381,7 @@ export const DEFAULT_WEBSITE_CMS: WebsiteCmsContent = {
       {
         id: 'siscaa',
         name: 'SISCAA Carrom',
-        logoUrl: '/sponsors/siscaa-logo.png',
+        logoUrl: '/partner-logos/siscaa-logo.png',
         websiteUrl: 'https://siscaasports.com/',
         layout: 'rect',
         accent: 'sky',
@@ -458,7 +458,7 @@ export const DEFAULT_WEBSITE_CMS: WebsiteCmsContent = {
       'Official CBOT tournaments are founded and governed by founder Carrom Balu under strict grounds of sportsmanship, transparency, and fair play.',
     footerSponsorLabel: 'Official Elite Sponsor',
     footerSponsorName: 'Neelamani Foundation',
-    footerSponsorLogoUrl: '/sponsors/neelamani-logo.jpg',
+    footerSponsorLogoUrl: '/partner-logos/neelamani-logo.jpg',
     footerSponsorLink: '/#sponsors',
     copyrightText: '© 2026 CBOT World (Carrom Balu Online Tournament). All rights reserved.',
     developerCredit: 'Designed and developed by',
@@ -573,10 +573,15 @@ export function parseWebsiteCms(raw: string | null | undefined): WebsiteCmsConte
       },
       sponsors: {
         ...mergeSection(DEFAULT_WEBSITE_CMS.sponsors, parsed.sponsors),
-        eliteSponsors:
+        eliteSponsors: (
           parsed.sponsors?.eliteSponsors?.length
             ? parsed.sponsors.eliteSponsors
-            : DEFAULT_WEBSITE_CMS.sponsors.eliteSponsors,
+            : DEFAULT_WEBSITE_CMS.sponsors.eliteSponsors
+        ).map((s) => ({
+          ...s,
+          logoUrl: s.logoUrl?.startsWith('/sponsors/') ? s.logoUrl.replace(/^\/sponsors\//, '/partner-logos/') : s.logoUrl,
+          posterUrl: s.posterUrl?.startsWith('/sponsors/') ? s.posterUrl.replace(/^\/sponsors\//, '/partner-logos/') : s.posterUrl,
+        })),
         specialThanks:
           parsed.sponsors?.specialThanks?.length
             ? parsed.sponsors.specialThanks
@@ -584,24 +589,40 @@ export function parseWebsiteCms(raw: string | null | undefined): WebsiteCmsConte
       },
       specialSponsors: {
         ...mergeSection(DEFAULT_WEBSITE_CMS.specialSponsors, parsed.specialSponsors),
-        sponsors:
+        sponsors: (
           parsed.specialSponsors?.sponsors?.length
             ? parsed.specialSponsors.sponsors
-            : DEFAULT_WEBSITE_CMS.specialSponsors.sponsors,
+            : DEFAULT_WEBSITE_CMS.specialSponsors.sponsors
+        ).map((s) => ({
+          ...s,
+          imageUrl: s.imageUrl?.startsWith('/sponsors/') ? s.imageUrl.replace(/^\/sponsors\//, '/partner-logos/') : s.imageUrl,
+        })),
       },
       goldSponsors: {
         ...mergeSection(DEFAULT_WEBSITE_CMS.goldSponsors, parsed.goldSponsors),
-        sponsors:
+        sponsors: (
           parsed.goldSponsors?.sponsors?.length
             ? parsed.goldSponsors.sponsors
-            : DEFAULT_WEBSITE_CMS.goldSponsors.sponsors,
+            : DEFAULT_WEBSITE_CMS.goldSponsors.sponsors
+        ).map((s) => ({
+          ...s,
+          imageUrl: s.imageUrl?.startsWith('/sponsors/') ? s.imageUrl.replace(/^\/sponsors\//, '/partner-logos/') : s.imageUrl,
+        })),
       },
       legacy: {
         ...mergeSection(DEFAULT_WEBSITE_CMS.legacy, parsed.legacy),
         videos:
           parsed.legacy?.videos?.length ? parsed.legacy.videos : DEFAULT_WEBSITE_CMS.legacy.videos,
       },
-      footer: mergeSection(DEFAULT_WEBSITE_CMS.footer, parsed.footer),
+      footer: (() => {
+        const mergedFooter = mergeSection(DEFAULT_WEBSITE_CMS.footer, parsed.footer);
+        return {
+          ...mergedFooter,
+          footerSponsorLogoUrl: mergedFooter.footerSponsorLogoUrl?.startsWith('/sponsors/')
+            ? mergedFooter.footerSponsorLogoUrl.replace(/^\/sponsors\//, '/partner-logos/')
+            : mergedFooter.footerSponsorLogoUrl,
+        };
+      })(),
     };
   } catch {
     return DEFAULT_WEBSITE_CMS;

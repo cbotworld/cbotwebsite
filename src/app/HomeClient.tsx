@@ -585,7 +585,7 @@ export default function HomeClient({
           {/* Full poster image only */}
           <div className="flex-1 overflow-y-auto p-2 sm:p-4 flex items-center justify-center">
             <img
-              src={activeSponsorPoster || '/sponsors/neelamani-poster.jpg'}
+              src={activeSponsorPoster || '/partner-logos/neelamani-poster.jpg'}
               alt="Sponsor poster"
               className="w-full max-w-2xl h-auto object-contain max-h-[85vh] rounded-xl shadow-2xl"
             />
