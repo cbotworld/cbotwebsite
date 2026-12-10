@@ -33,12 +33,14 @@ export function getAppBaseUrl(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return window.location.origin;
   }
+  const fromAppUrl = getCleanOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  if (fromAppUrl && !fromAppUrl.includes('localhost') && !fromAppUrl.includes('krackbot.com')) {
+    return fromAppUrl;
+  }
   const fromNextAuth = getCleanOrigin(process.env.NEXTAUTH_URL);
-  if (fromNextAuth && !fromNextAuth.includes('localhost')) {
+  if (fromNextAuth && !fromNextAuth.includes('localhost') && !fromNextAuth.includes('krackbot.com')) {
     return fromNextAuth;
   }
-  const fromAppUrl = getCleanOrigin(process.env.NEXT_PUBLIC_APP_URL);
-  if (fromAppUrl) return fromAppUrl;
   const fromVercelProd = getCleanOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL);
   if (fromVercelProd) return fromVercelProd;
   const fromVercel = getCleanOrigin(process.env.VERCEL_URL);
@@ -47,34 +49,36 @@ export function getAppBaseUrl(): string {
 }
 
 /**
- * Converts any direct Supabase storage URL or relative path to an absolute
- * /api/storage proxy URL so mobile apps (React Native/iOS/Android) and web browsers
- * can load images over HTTPS without ATS or relative-path errors.
+ * Converts any direct Supabase storage URL or relative path to a clean
+ * /api/storage proxy URL. Returns relative paths for web browsers by default
+ * (so they always resolve against the active domain), or absolute URLs when
+ * `absolute = true` (for React Native / mobile API responses).
  */
-export function toStorageProxyUrl(url?: string | null): string {
+export function toStorageProxyUrl(url?: string | null, absolute = false): string {
   if (!url) return '';
-  let trimmed = url.trim();
+  const trimmed = url.replace(/[\r\n]+/g, '').trim();
+  if (!trimmed) return '';
   if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
-  const baseUrl = getAppBaseUrl();
+  const prefix = absolute ? getAppBaseUrl() : '';
 
   // Strip any accidental corrupted subpath prefix before /api/storage/ (e.g., /login/api/storage/ -> /api/storage/)
   if (trimmed.includes('/api/storage/')) {
     const storagePath = trimmed.split('/api/storage/')[1];
-    return `${baseUrl}/api/storage/${storagePath}`;
+    return `${prefix}/api/storage/${storagePath}`;
   }
 
   if (trimmed.includes('/storage/v1/object/public/')) {
     const parts = trimmed.split('/storage/v1/object/public/');
-    return `${baseUrl}/api/storage/${parts[1]}`;
+    return `${prefix}/api/storage/${parts[1]}`;
   }
   if (trimmed.startsWith('api/storage/')) {
-    return `${baseUrl}/${trimmed}`;
+    return `${prefix}/${trimmed}`;
   }
   if (trimmed.startsWith('/')) {
-    return `${baseUrl}${trimmed}`;
+    return `${prefix}${trimmed}`;
   }
   if (/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|svg)$/i.test(trimmed)) {
-    return `${baseUrl}/api/storage/teams/${trimmed}`;
+    return `${prefix}/api/storage/teams/${trimmed}`;
   }
   return trimmed;
 }

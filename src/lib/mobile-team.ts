@@ -35,7 +35,7 @@ export async function listPlayerTeams(userId: string, editionId?: string): Promi
       id: participation.team.id,
       name: participation.team.name,
       tag: participation.team.tag,
-      logo: toStorageProxyUrl(participation.team.logo),
+      logo: toStorageProxyUrl(participation.team.logo, true),
       kind: 'MAIN',
       isCaptain: participation.team.captainId === userId,
     });
@@ -62,7 +62,7 @@ export async function listPlayerTeams(userId: string, editionId?: string): Promi
       id: spocTeam.id,
       name: spocTeam.name,
       tag: spocTeam.tag,
-      logo: toStorageProxyUrl(spocTeam.logo),
+      logo: toStorageProxyUrl(spocTeam.logo, true),
       kind: 'SPOC',
       isCaptain: spocTeam.captainId === userId,
     });
