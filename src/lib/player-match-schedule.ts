@@ -137,15 +137,6 @@ export async function getPlayerMatchSchedule(
     playerTeams.find((t) => t.kind === 'MAIN') ||
     playerTeams[0] ||
     null;
-  const team = requested
-    ? {
-        id: requested.id,
-        name: requested.name,
-        tag: requested.tag,
-        logo: requested.logo,
-      }
-    : participation?.team || (isAdvancePlay ? { id: 'advance', name: user.name || user.username || 'Advance Play', tag: 'ADV', logo: null } : null);
-
   const shared = edition?.id
     ? await loadSharedEditionSchedule(edition.id, edition.dayDates, edition.totalDays)
     : {
@@ -158,6 +149,18 @@ export async function getPlayerMatchSchedule(
       };
 
   const { stageConfig, teams, dayDates, pairings, scheduleDays, userGradeList } = shared;
+  const hasStages = (stageConfig?.stages || []).some((s: any) => s?.kind && s.kind !== 'SPOC_EXHIBITION');
+  const team = requested
+    ? {
+        id: requested.id,
+        name: requested.name,
+        tag: requested.tag,
+        logo: requested.logo,
+      }
+    : participation?.team ||
+      (isAdvancePlay || (hasStages && isEnrolledInEdition)
+        ? { id: 'advance', name: user.name || user.username || 'Advance Play', tag: 'ADV', logo: null }
+        : null);
   const teamByName = new Map(teams.map((t) => [t.name.toUpperCase().trim(), t]));
   const teamById = new Map(teams.map((t) => [t.id, t]));
 
@@ -196,7 +199,6 @@ export async function getPlayerMatchSchedule(
       status: monumentStatus(d, now),
     })),
   );
-  const hasStages = (stageConfig?.stages || []).some((s: any) => s?.kind && s.kind !== 'SPOC_EXHIBITION');
   const scheduleMax = Math.max(1, ...scheduleDays.map((d) => d.dayNumber), scheduleDays.length);
   const currentDay = isAdvancePlay
     ? 0

@@ -57,9 +57,8 @@ export async function GET(request: NextRequest) {
 
       const isAdvancePlay = requestedSlot === 'B' || (targetEdition && targetEdition.slot === 'B') || isAdvancePlayEdition(targetEdition);
 
-      if (isAdvancePlay && targetEdition) {
+      if (targetEdition) {
         const edition = targetEdition;
-      if (edition) {
         let hasStages = false;
         const stageSetting = await prisma.systemSetting.findUnique({
           where: { key: stageConfigKey(edition.id) },
@@ -71,15 +70,6 @@ export async function GET(request: NextRequest) {
           } catch {}
         }
 
-        if (!hasStages) {
-          return {
-            success: true,
-            matches: [],
-            isAdvancePlay: true,
-            editionTitle: edition.title,
-            message: 'No tournament stages scheduled yet.',
-          };
-        }
         const participant = await prisma.editionParticipant.findFirst({
           where: { editionId: edition.id, userId },
           include: { team: true },
@@ -93,16 +83,29 @@ export async function GET(request: NextRequest) {
           )
         );
 
-        if (!isEnrolled) {
-          return {
-            success: true,
-            matches: [],
-            isAdvancePlay: true,
-            isEnrolled: false,
-            editionTitle: edition.title,
-            message: 'You are not enrolled in this edition yet.',
-          };
-        }
+        const useStageDayFixtures = isAdvancePlay || (hasStages && isEnrolled && !participant?.teamId);
+
+        if (useStageDayFixtures) {
+          if (!hasStages) {
+            return {
+              success: true,
+              matches: [],
+              isAdvancePlay: true,
+              editionTitle: edition.title,
+              message: 'No tournament stages scheduled yet.',
+            };
+          }
+
+          if (!isEnrolled) {
+            return {
+              success: true,
+              matches: [],
+              isAdvancePlay: true,
+              isEnrolled: false,
+              editionTitle: edition.title,
+              message: 'You are not enrolled in this edition yet.',
+            };
+          }
 
         const playerScores = await prisma.playerDayScore.findMany({
           where: { editionId: edition.id, userId },
