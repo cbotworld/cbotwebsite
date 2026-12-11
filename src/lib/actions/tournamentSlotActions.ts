@@ -3,7 +3,12 @@
 import { getServerSession } from 'next-auth';
 import { revalidatePath } from 'next/cache';
 import { invalidateTournamentCaches } from '@/lib/memory-cache';
-import nodemailer from 'nodemailer';
+import {
+  getEnrollmentSequenceNumber,
+  isValidEmail,
+  sendEnrollmentConfirmationEmail,
+  sendPaymentVerifiedEmail,
+} from '@/lib/enrollment-email';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canPublishDraft, isOrganizerLiveStatus } from '@/lib/tournament-slots';
@@ -514,7 +519,10 @@ export async function enrollCurrentUser(
   const userId = (session.user as { id: string }).id;
 
   try {
-    const edition = await prisma.edition.findUnique({ where: { id: editionId } });
+    const edition = await prisma.edition.findUnique({
+      where: { id: editionId },
+      include: { organizer: { select: { name: true, username: true } } },
+    });
     if (!edition || edition.status !== 'REGISTRATION_OPEN') {
       return { success: false as const, error: 'Registration is not open for this tournament.' };
     }
@@ -557,6 +565,32 @@ export async function enrollCurrentUser(
       },
     });
 
+    const enrollmentNumber = await getEnrollmentSequenceNumber(editionId, participant.id);
+    const organizerName =
+      edition.organizer?.name?.trim() || edition.organizer?.username?.trim() || 'Organizer';
+
+    let emailSent = false;
+    const emailRecipient = user.email?.trim() || '';
+    if (isValidEmail(emailRecipient)) {
+      try {
+        await sendEnrollmentConfirmationEmail({
+          to: emailRecipient,
+          playerName: user.name || user.username,
+          playerUsername: user.username,
+          editionTitle: edition.title,
+          editionNumber: edition.number,
+          enrollmentNumber,
+          organizerName,
+          feeAmount: fee,
+          paymentMethod: method,
+          paymentTransactionId: fee > 0 ? txnId : null,
+        });
+        emailSent = true;
+      } catch (mailErr) {
+        console.error('[enrollCurrentUser] Email send error:', mailErr);
+      }
+    }
+
     invalidateTournamentCaches();
     revalidatePath('/');
     revalidatePath('/dashboard/organizer');
@@ -564,10 +598,13 @@ export async function enrollCurrentUser(
     return {
       success: true as const,
       participant,
+      enrollmentNumber,
+      emailSent,
+      playerEmail: emailRecipient,
       message:
         fee > 0
-          ? `Your payment reference has been submitted. The organizer will crosscheck and verify the payment. If there are any issues, the organizer will contact you. Thank you so much!`
-          : 'Enrollment successful! Thank you so much!',
+          ? `Your enrollment is confirmed with sequence #${enrollmentNumber}. Please wait for payment verification from the organizer. Thank you for enrolling!`
+          : `Enrollment successful with sequence #${enrollmentNumber}! Thank you for enrolling!`,
     };
   } catch (error) {
     console.error('[enrollCurrentUser]', error);
@@ -766,124 +803,27 @@ export async function verifyParticipantPayment(editionId: string, userId: string
     });
 
     let emailSent = false;
-    let emailRecipient = user.email?.trim() || '';
+    const emailRecipient = user.email?.trim() || '';
 
     // Send confirmation email if player has a valid email address
-    if (emailRecipient && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRecipient)) {
+    if (isValidEmail(emailRecipient)) {
       try {
-        const smtpHost = process.env.SMTP_HOST;
-        const smtpPort = parseInt(process.env.SMTP_PORT || '587', 10);
-        const smtpUser = process.env.SMTP_USER;
-        const smtpPass = process.env.SMTP_PASS;
-        const smtpFrom = process.env.SMTP_FROM || 'noreply@cbotworld.com';
-
-        let transporter;
-        if (smtpHost && smtpUser && smtpPass) {
-          transporter = nodemailer.createTransport({
-            host: smtpHost,
-            port: smtpPort,
-            secure: smtpPort === 465,
-            auth: { user: smtpUser, pass: smtpPass },
-          });
-        } else {
-          const testAccount = await nodemailer.createTestAccount();
-          transporter = nodemailer.createTransport({
-            host: 'smtp.ethereal.email',
-            port: 587,
-            secure: false,
-            auth: { user: testAccount.user, pass: testAccount.pass },
-          });
-        }
-
         const feeAmount = Number(edition.enrollmentFee) || Number(participant.paymentAmount) || 200;
-        const txnId = participant.paymentTransactionId || '—';
-        const methodLabel =
-          participant.paymentMethod === 'ALTERNATE_UPI'
-            ? 'Alternate Payment UPI'
-            : 'Primary Payment UPI';
         const organizerName =
           edition.organizer?.name?.trim() || edition.organizer?.username?.trim() || 'Organizer';
+        const enrollmentNumber = await getEnrollmentSequenceNumber(editionId, participant.id);
 
-        const allForEdition = await prisma.editionParticipant.findMany({
-          where: { editionId },
-          orderBy: [{ enrolledAt: 'asc' }, { createdAt: 'asc' }],
-          select: { id: true, userId: true },
-        });
-        const enrollIndex = allForEdition.findIndex((p) => p.userId === userId);
-        const enrollmentNumber = enrollIndex >= 0 ? enrollIndex + 1 : 1;
-
-        await transporter.sendMail({
-          from: `"CBOT Tournament Director" <${smtpFrom}>`,
+        await sendPaymentVerifiedEmail({
           to: emailRecipient,
-          subject: `✅ Payment Verified — Enrollment Confirmed (#${enrollmentNumber}) for ${edition.title} (Edition #${edition.number})`,
-          html: `
-            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #334155; border-radius: 16px; overflow: hidden; background: #0f172a; color: #f8fafc;">
-              <div style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 30px 20px; text-align: center; border-bottom: 1px solid #334155;">
-                <div style="display: inline-block; padding: 6px 14px; background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 9999px; margin-bottom: 12px;">
-                  <span style="color: #34d399; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em;">🎯 Payment Verified & Confirmed</span>
-                </div>
-                <h1 style="margin: 0; color: #f59e0b; font-size: 22px; font-weight: 900; letter-spacing: -0.02em;">CBOT Tournament Arena</h1>
-                <p style="margin: 6px 0 0 0; font-size: 13px; color: #94a3b8;">${edition.title} · Edition #${edition.number}</p>
-              </div>
-
-              <div style="padding: 24px 20px;">
-                <p style="font-size: 15px; color: #e2e8f0; margin-top: 0;">Hello <strong style="color: #fbbf24;">${user.name || user.username}</strong>,</p>
-                <p style="font-size: 13px; color: #cbd5e1; line-height: 1.6;">
-                  Great news! Tournament organizer <strong>${organizerName}</strong> has verified your payment reference for the upcoming edition. Your slot and enrollment are officially confirmed!
-                </p>
-
-                <div style="background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px 18px; margin: 20px 0;">
-                  <h3 style="margin: 0 0 12px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #38bdf8;">Enrollment Receipt</h3>
-                  <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-                    <tr>
-                      <td style="padding: 5px 0; color: #94a3b8;">Enrollment #:</td>
-                      <td style="padding: 5px 0; color: #fbbf24; font-weight: 900; font-size: 14px; text-align: right;">#${enrollmentNumber}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding: 5px 0; color: #94a3b8;">Tournament:</td>
-                      <td style="padding: 5px 0; color: #f8fafc; font-weight: 700; text-align: right;">${edition.title} (#${edition.number})</td>
-                    </tr>
-                    <tr>
-                      <td style="padding: 5px 0; color: #94a3b8;">Player:</td>
-                      <td style="padding: 5px 0; color: #f8fafc; font-weight: 700; text-align: right;">${user.name} (@${user.username})</td>
-                    </tr>
-                    <tr>
-                      <td style="padding: 5px 0; color: #94a3b8;">Fee Paid:</td>
-                      <td style="padding: 5px 0; color: #34d399; font-weight: 800; text-align: right;">₹${feeAmount}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding: 5px 0; color: #94a3b8;">Payment Method:</td>
-                      <td style="padding: 5px 0; color: #f8fafc; font-weight: 600; text-align: right;">${methodLabel}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding: 5px 0; color: #94a3b8;">Payment Comments / Ref:</td>
-                      <td style="padding: 5px 0; font-family: monospace; color: #38bdf8; font-weight: 700; text-align: right;">${txnId}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding: 5px 0; color: #94a3b8;">Status:</td>
-                      <td style="padding: 5px 0; color: #34d399; font-weight: 800; text-align: right;">✅ VERIFIED</td>
-                    </tr>
-                  </table>
-                </div>
-
-                <!-- First-Come First-Served & Multiple of 8 Policy Box -->
-                <div style="background-color: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: 10px; padding: 14px 16px; margin: 18px 0; font-size: 12px; color: #c7d2fe; line-height: 1.55;">
-                  <strong style="color: #a5b4fc; display: block; font-size: 12.5px; margin-bottom: 5px;">ℹ️ First-Come First-Served & Multiples of 8 Policy:</strong>
-                  Players are admitted strictly on a first-come, first-served basis in <strong>multiples of 8</strong> (e.g. 8, 16, 24, 32 players) based on enrollment time. If final registrations exceed a confirmed multiple of 8, players beyond the cutoff can be cancelled by the organizer and the entry fee collected will be <strong>100% refunded</strong>.
-                </div>
-
-                <div style="text-align: center; margin: 24px 0 16px 0;">
-                  <a href="https://www.cbotworld.com/dashboard/player" style="display: inline-block; background: linear-gradient(135deg, #f59e0b, #d97706); color: #0f172a; font-weight: 900; font-size: 13px; padding: 11px 26px; border-radius: 8px; text-decoration: none;">
-                    Go to Player Dashboard →
-                  </a>
-                </div>
-
-                <p style="font-size: 12px; color: #64748b; text-align: center; margin-top: 20px; line-height: 1.5;">
-                  Keep your striker chalked! We look forward to seeing you at the tables.
-                </p>
-              </div>
-            </div>
-          `,
+          playerName: user.name || user.username,
+          playerUsername: user.username,
+          editionTitle: edition.title,
+          editionNumber: edition.number,
+          enrollmentNumber,
+          organizerName,
+          feeAmount,
+          paymentMethod: participant.paymentMethod,
+          paymentTransactionId: participant.paymentTransactionId,
         });
         emailSent = true;
       } catch (mailErr) {

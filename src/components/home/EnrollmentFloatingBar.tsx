@@ -101,6 +101,11 @@ export default function EnrollmentFloatingBar({ edition }: { edition: Registrati
   const [transactionId, setTransactionId] = React.useState('');
   const [alreadyEnrolled, setAlreadyEnrolled] = React.useState(false);
   const [myParticipant, setMyParticipant] = React.useState<any>(null);
+  const [enrollmentResult, setEnrollmentResult] = React.useState<{
+    enrollmentNumber?: number;
+    emailSent?: boolean;
+    playerEmail?: string;
+  } | null>(null);
   const [checkingEnrollment, setCheckingEnrollment] = React.useState(false);
   const [paymentOption, setPaymentOption] = React.useState<'IN' | 'INTL'>('IN');
 
@@ -290,6 +295,16 @@ export default function EnrollmentFloatingBar({ edition }: { edition: Registrati
     );
     if (res.success) {
       setAlreadyEnrolled(true);
+      setMyParticipant((prev: any) => ({
+        ...(prev || {}),
+        ...(res.participant || {}),
+        enrollmentNumber: res.enrollmentNumber,
+      }));
+      setEnrollmentResult({
+        enrollmentNumber: res.enrollmentNumber,
+        emailSent: res.emailSent,
+        playerEmail: res.playerEmail,
+      });
       setStep('done');
       setSuccessMessage(res.message || 'You are enrolled!');
     } else if ((res.error || '').toLowerCase().includes('already enrolled')) {
@@ -743,11 +758,21 @@ export default function EnrollmentFloatingBar({ edition }: { edition: Registrati
               <h3 className="text-2xl font-black text-foreground flex items-center justify-center gap-2">
                 Welcome, {playerName}! <Sparkles className="h-5 w-5 text-amber-400" />
               </h3>
+              {enrollmentResult?.enrollmentNumber ? (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-black">
+                  Sequence Number: #{enrollmentResult.enrollmentNumber}
+                </div>
+              ) : null}
               <p className="text-sm text-emerald-200/90 font-medium max-w-md mx-auto leading-relaxed">
-                {isPaid
-                  ? 'Your enrollment details and payment reference have been submitted. The organizer will crosscheck and verify the payment. If there are any issues, the organizer will contact you. Thank you so much!'
-                  : `You are enrolled in ${edition.title}. Thank you so much!`}
+                {successMessage || (isPaid
+                  ? 'Your enrollment is confirmed. Please wait for payment verification from the organizer. Thank you for enrolling!'
+                  : `You are enrolled in ${edition.title}. Thank you for enrolling!`)}
               </p>
+              {enrollmentResult?.emailSent && enrollmentResult.playerEmail ? (
+                <p className="text-xs text-emerald-300/90 font-semibold max-w-sm mx-auto">
+                  Confirmation email sent to {enrollmentResult.playerEmail}.
+                </p>
+              ) : null}
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                 You can review your enrollment and update your payment reference ID anytime from your Player Dashboard.
               </p>
