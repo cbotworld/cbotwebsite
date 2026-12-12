@@ -24,6 +24,7 @@ import {
   fetchPlayerScores,
   submitPlayerDayScore,
   getSession,
+  isConnectionError,
   type DayScoreInfo,
   type MatchDetails,
   type MobileTeam,
@@ -111,7 +112,12 @@ export function DashboardScreen({ navigation }: Props) {
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Could not load schedule.';
       setWarning(message);
-      showWarn('Schedule Error', message);
+      const title = isConnectionError(e)
+        ? 'Internet Connection Issue'
+        : message.toLowerCase().includes('session has expired')
+          ? 'Session Expired'
+          : 'Schedule Error';
+      showWarn(title, message);
     } finally {
       setLoading(false);
     }

@@ -4,6 +4,7 @@ import { userFromBearer } from '@/lib/mobile-session';
 import { mobileCorsHeaders } from '@/lib/mobile-cors';
 import { resolveEditionAndTeam } from '@/lib/mobile-team';
 import { memoryCache } from '@/lib/memory-cache';
+import { toStorageProxyUrl } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ function publicProfile(user: any, team: any, calculatedAverage?: number, calcula
       whatsApp: user.whatsApp || '',
       age: user.age ?? null,
       gender: user.gender || '',
-      image: user.image || null,
+      image: toStorageProxyUrl(user.image, true) || null,
       average: calculatedAverage !== undefined ? calculatedAverage : (user.average ?? 0),
       target: calculatedTarget !== undefined ? calculatedTarget : (user.target ?? 0),
       rating: user.rating ?? 0,
@@ -43,7 +44,7 @@ function publicProfile(user: any, team: any, calculatedAverage?: number, calcula
           id: team.id,
           name: team.name,
           tag: team.tag,
-          logo: team.logo,
+          logo: toStorageProxyUrl(team.logo, true) || null,
           description: team.description || '',
           isCaptain: team.captainId === user.id,
         }

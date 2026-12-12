@@ -1,6 +1,27 @@
 import { config } from '../config';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+export function resolveMobileImageUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.replace(/[\r\n]+/g, '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+  const base = config.websiteBaseUrl.replace(/\/+$/, '');
+  if (trimmed.includes('/api/storage/')) {
+    return `${base}/api/storage/${trimmed.split('/api/storage/')[1]}`;
+  }
+  if (trimmed.includes('/storage/v1/object/public/')) {
+    return `${base}/api/storage/${trimmed.split('/storage/v1/object/public/')[1]}`;
+  }
+  if (trimmed.startsWith('api/storage/')) {
+    return `${base}/${trimmed}`;
+  }
+  if (trimmed.startsWith('/')) {
+    return `${base}${trimmed}`;
+  }
+  return trimmed;
+}
+
 export type MobileUser = {
   id: string;
   name: string;
@@ -152,7 +173,7 @@ export async function fetchAppVersion(opts: {
     ...(currentBuildStr ? { build: currentBuildStr } : {}),
     ...(platformStr ? { platform: platformStr } : {}),
   });
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/app-version?${params}`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/app-version?${params}`, {
     headers: { 'Content-Type': 'application/json' },
   });
   const data = await readJson(res);
@@ -169,7 +190,7 @@ export async function fetchAppVersion(opts: {
 }
 
 export async function loginPlayer(username: string, pin: string) {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/auth`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, pin }),
@@ -193,16 +214,19 @@ export async function loginPlayer(username: string, pin: string) {
     whatsApp: data.user.whatsApp || '',
     age: data.user.age ?? null,
     gender: data.user.gender || '',
-    image: data.user.image || null,
+    image: resolveMobileImageUrl(data.user.image),
   };
+  const normalizedTeam = data.team
+    ? { ...data.team, logo: resolveMobileImageUrl(data.team.logo) }
+    : null;
   setSession({
     token: data.token,
     user,
-    team: data.team || null,
+    team: normalizedTeam,
     playerTeams: Array.isArray(data.playerTeams) ? data.playerTeams : [],
     captainDesks: Array.isArray(data.captainDesks) ? data.captainDesks : [],
   });
-  return { user, team: data.team || null, token: data.token };
+  return { user, team: normalizedTeam, token: data.token };
 }
 
 function authHeaders() {
@@ -214,12 +238,54 @@ function authHeaders() {
   };
 }
 
-async function readJson(res: Response) {
-  const text = await res.text();
+export const CONNECTION_ERROR_MESSAGE =
+  'Internet connection issue. Please check your Wi-Fi or mobile data and try again.';
+
+export function isConnectionError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    msg.includes('internet connection') ||
+    msg.includes('network request failed') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('load failed') ||
+    msg.includes('networkerror') ||
+    msg.includes('offline') ||
+    msg.includes('timed out') ||
+    msg.includes('timeout') ||
+    msg.includes('econnrefused') ||
+    msg.includes('enotfound')
+  );
+}
+
+async function safeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   try {
-    return JSON.parse(text);
+    return await fetch(input, init);
+  } catch (err) {
+    throw new Error(CONNECTION_ERROR_MESSAGE);
+  }
+}
+
+async function readJson(res: Response) {
+  let text = '';
+  try {
+    text = await res.text();
   } catch {
-    throw new Error(res.ok ? 'Invalid server response.' : `Request failed (${res.status}). Deploy the latest website API.`);
+    throw new Error(CONNECTION_ERROR_MESSAGE);
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (res.status === 401 && (!parsed?.error || parsed.error === 'Unauthorized')) {
+      parsed.error = 'Your session has expired. Please log out and log in again.';
+    }
+    return parsed;
+  } catch {
+    if (res.status === 401) {
+      throw new Error('Your session has expired. Please log out and log in again.');
+    }
+    if (res.status >= 502 && res.status <= 504) {
+      throw new Error(CONNECTION_ERROR_MESSAGE);
+    }
+    throw new Error(res.ok ? 'Invalid server response. Please try again.' : `Server error (${res.status}). Please try again.`);
   }
 }
 
@@ -249,7 +315,7 @@ export type ProfilePayload = {
 };
 
 export async function fetchProfile(): Promise<ProfilePayload> {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/profile`, { headers: authHeaders() });
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/profile`, { headers: authHeaders() });
   const data = await readJson(res);
   if (!data.success) throw new Error(data.error || 'Failed to load profile.');
   return {
@@ -273,7 +339,7 @@ export async function saveProfile(fields: {
   age?: number | null;
   gender?: string;
 }): Promise<ProfilePayload> {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/profile`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/profile`, {
     method: 'PATCH',
     headers: authHeaders(),
     body: JSON.stringify(fields),
@@ -292,7 +358,7 @@ export async function saveProfile(fields: {
 }
 
 export async function changePin(currentPin: string, newPin: string) {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/profile/pin`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/profile/pin`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({ currentPin, newPin }),
@@ -389,7 +455,7 @@ export async function fetchChannelVideos(opts?: { player?: string; day?: number 
   if (opts?.player) params.set('player', opts.player);
   if (opts?.day && opts.day !== 'ALL') params.set('day', String(opts.day));
   const qs = params.toString();
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/videos${qs ? `?${qs}` : ''}`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/videos${qs ? `?${qs}` : ''}`, {
     headers: { 'Content-Type': 'application/json' },
   });
   const data = await readJson(res);
@@ -425,7 +491,7 @@ export type PublicCombiDay = {
 };
 
 export async function fetchPublicCombis(): Promise<{ days: PublicCombiDay[] }> {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/combis/public?t=${Date.now()}`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/combis/public?t=${Date.now()}`, {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
   const data = await readJson(res);
@@ -442,7 +508,7 @@ export type StandingsPayload = {
 };
 
 export async function fetchStandings(): Promise<StandingsPayload> {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/standings?t=${Date.now()}`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/standings?t=${Date.now()}`, {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
   const data = await readJson(res);
@@ -461,7 +527,7 @@ export async function fetchCombis(opts?: { teamId?: string; desk?: 'MAIN' | 'SPO
   if (opts?.teamId) params.set('teamId', opts.teamId);
   if (opts?.desk) params.set('desk', opts.desk);
   const qs = params.toString();
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/combis${qs ? `?${qs}` : ''}`, { headers: authHeaders() });
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/combis${qs ? `?${qs}` : ''}`, { headers: authHeaders() });
   const data = await readJson(res);
   if (!data.success) throw new Error(data.error || 'Failed to load combis.');
   return {
@@ -478,7 +544,7 @@ export async function saveCombi(
   rounds: Array<{ name: string; players: string[]; playerIds: string[] }>,
   teamId?: string,
 ) {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/combis`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/combis`, {
     method: 'PUT',
     headers: authHeaders(),
     body: JSON.stringify({ dayNumber, rounds, teamId }),
@@ -525,7 +591,7 @@ export async function fetchPlayerSchedule(opts?: {
   if (opts?.editionSlot) params.set('editionSlot', opts.editionSlot);
   params.set('t', String(Date.now()));
   const qs = params.toString();
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/schedule?${qs}`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/schedule?${qs}`, {
     headers: {
       Authorization: `Bearer ${current.token}`,
       'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -550,10 +616,10 @@ export async function fetchPlayerSchedule(opts?: {
     editionTheme: day.editionTheme || '',
     teamName: day.teamName,
     teamTag: day.teamTag,
-    teamLogo: day.teamLogo || data.team?.logo || null,
+    teamLogo: resolveMobileImageUrl(day.teamLogo || data.team?.logo),
     opponentName: day.opponentName,
     opponentTag: day.opponentTag,
-    opponentLogo: day.opponentLogo || null,
+    opponentLogo: resolveMobileImageUrl(day.opponentLogo),
     scheduledTime: day.startIso || null,
     calendarDate: day.calendarDate,
     endIso: day.endIso || null,
@@ -626,7 +692,7 @@ export async function fetchPlayerScores(opts?: { slot?: 'A' | 'B'; editionId?: s
   if (opts?.slot) params.set('slot', opts.slot);
   if (opts?.editionId) params.set('editionId', opts.editionId);
   const qs = params.toString();
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/scores${qs ? `?${qs}` : ''}`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/scores${qs ? `?${qs}` : ''}`, {
     headers: authHeaders(),
   });
   const data = await readJson(res);
@@ -641,7 +707,7 @@ export async function submitPlayerDayScore(
 ) {
   const total = boards.reduce((s, b) => s + b.score, 0);
   const slams = boards.reduce((s, b) => s + b.slams, 0);
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/scores`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/scores`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({
@@ -663,7 +729,7 @@ export async function submitTeamDayScores(
   rows: Array<{ userId: string; score?: number; slams?: number; boards: Array<{ score: number; slams: number }> }>,
   teamId?: string,
 ) {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/scores`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/scores`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({
@@ -683,7 +749,7 @@ export async function submitTeamDayScores(
 }
 
 export async function fetchEliteSponsors(): Promise<EliteSponsorsPayload> {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/sponsors`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/sponsors`, {
     headers: { 'Content-Type': 'application/json' },
   });
   const data = await readJson(res);
@@ -696,7 +762,7 @@ export async function fetchEliteSponsors(): Promise<EliteSponsorsPayload> {
 }
 
 export async function deleteAccount(username: string, pin: string): Promise<string> {
-  const res = await fetch(`${config.websiteBaseUrl}/api/mobile/account/delete`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/mobile/account/delete`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({ username, pin }),
@@ -710,7 +776,7 @@ export async function sendEmailOtp(email: string, name: string) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.appApiKey) headers['X-App-Key'] = config.appApiKey;
 
-  const res = await fetch(`${config.websiteBaseUrl}/api/auth/send-otp`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/auth/send-otp`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ email, name }),
@@ -732,7 +798,7 @@ export async function verifyEmailOtp(payload: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.appApiKey) headers['X-App-Key'] = config.appApiKey;
 
-  const res = await fetch(`${config.websiteBaseUrl}/api/auth/verify-otp`, {
+  const res = await safeFetch(`${config.websiteBaseUrl}/api/auth/verify-otp`, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),

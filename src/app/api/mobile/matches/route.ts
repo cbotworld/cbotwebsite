@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
             playerRole: user.role || 'PLAYER',
             teamName: participant?.team?.name || 'Your Team (TBD)',
             teamTag: participant?.team?.tag || 'TBD',
-            teamLogo: participant?.team?.logo || null,
+            teamLogo: toStorageProxyUrl(participant?.team?.logo, true) || null,
             opponentName: 'Opponent (TBD)',
             opponentTag: 'TBD',
             opponentLogo: null,

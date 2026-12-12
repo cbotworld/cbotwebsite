@@ -455,18 +455,18 @@ export async function getPlayerMatchSchedule(
         stageLabel: scheduled?.stageLabel || title,
         teamName: myFace.name,
         teamTag: myFace.tag,
-        teamLogo: toStorageProxyUrl(myFace.logo),
+        teamLogo: toStorageProxyUrl(myFace.logo, true) || null,
         team1Name: myFace.name,
         team1Tag: myFace.tag,
-        team1Logo: toStorageProxyUrl(myFace.logo),
-        myTeamLogo: toStorageProxyUrl(myFace.logo),
+        team1Logo: toStorageProxyUrl(myFace.logo, true) || null,
+        myTeamLogo: toStorageProxyUrl(myFace.logo, true) || null,
         opponentName: oppFace.name,
         opponentTag: oppFace.tag,
-        opponentLogo: toStorageProxyUrl(oppFace.logo),
+        opponentLogo: toStorageProxyUrl(oppFace.logo, true) || null,
         team2Name: oppFace.name,
         team2Tag: oppFace.tag,
-        team2Logo: toStorageProxyUrl(oppFace.logo),
-        oppTeamLogo: toStorageProxyUrl(oppFace.logo),
+        team2Logo: toStorageProxyUrl(oppFace.logo, true) || null,
+        oppTeamLogo: toStorageProxyUrl(oppFace.logo, true) || null,
         tableNumber: 1,
         editionId: edition?.id || null,
         editionTitle: edition?.title || fallbackEditionTitle,
@@ -501,7 +501,7 @@ export async function getPlayerMatchSchedule(
       ? { id: edition.id, title: edition.title, number: edition.number }
       : null,
     team: team
-      ? { id: team.id, name: team.name, tag: team.tag, logo: toStorageProxyUrl(team.logo) }
+      ? { id: team.id, name: team.name, tag: team.tag, logo: toStorageProxyUrl(team.logo, true) || null }
       : null,
     playerTeams,
     captainDesks,

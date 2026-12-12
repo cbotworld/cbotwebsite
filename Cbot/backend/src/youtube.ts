@@ -20,13 +20,24 @@ function mapYouTubeError(error: unknown): never {
     err.response?.data?.error?.message ?? err.message ?? "YouTube API error";
 
   if (reason === "concurrentBroadcastsExceedLimit") {
-    throw new Error("Too many live streams on this channel right now. Try again later.");
+    throw new Error(
+      "Too many live streams are active on the CBOT channel right now. Please wait a few minutes and try again.",
+    );
   }
   if (reason === "userBroadcastsExceedLimit") {
-    throw new Error("Too many scheduled or live broadcasts on this channel. End old streams first.");
+    throw new Error(
+      "Too many active or scheduled broadcasts on the CBOT channel. End old streams first or try again shortly.",
+    );
   }
-  if (reason === "userRequestsExceedRateLimit") {
-    throw new Error("YouTube rate limit reached. Please wait and try again.");
+  if (reason === "userRequestsExceedRateLimit" || reason === "rateLimitExceeded") {
+    throw new Error(
+      "Multiple players are going live at the same time. Please wait 2–5 minutes and tap Go Live again.",
+    );
+  }
+  if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") {
+    throw new Error(
+      "YouTube daily API quota is full for today. Please contact the organizer.",
+    );
   }
 
   throw new Error(message);

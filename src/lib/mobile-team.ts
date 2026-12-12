@@ -85,10 +85,10 @@ export async function listCaptainDesks(userId: string, editionId?: string): Prom
   const main = teams.find((t) => t.teamType !== TEAM_TYPE_SPOC);
   const spoc = teams.find((t) => t.teamType === TEAM_TYPE_SPOC);
   if (main) {
-    desks.push({ id: main.id, name: main.name, tag: main.tag, logo: main.logo, kind: 'MAIN' });
+    desks.push({ id: main.id, name: main.name, tag: main.tag, logo: toStorageProxyUrl(main.logo, true) || null, kind: 'MAIN' });
   }
   if (spoc) {
-    desks.push({ id: spoc.id, name: spoc.name, tag: spoc.tag, logo: spoc.logo, kind: 'SPOC' });
+    desks.push({ id: spoc.id, name: spoc.name, tag: spoc.tag, logo: toStorageProxyUrl(spoc.logo, true) || null, kind: 'SPOC' });
   }
   return desks;
 }

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { listCaptainDesks, listPlayerTeams } from '@/lib/mobile-team';
 import { resolveCurrentEdition } from '@/lib/current-edition';
+import { toStorageProxyUrl } from '@/lib/supabase';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -142,7 +143,7 @@ export async function POST(request: NextRequest) {
           whatsApp: foundUser.whatsApp || '',
           age: foundUser.age ?? null,
           gender: foundUser.gender || '',
-          image: foundUser.image || null,
+          image: toStorageProxyUrl(foundUser.image, true) || null,
           average: foundUser.average ?? 0,
           target: foundUser.target ?? 0,
           rating: foundUser.rating ?? 0,
@@ -152,7 +153,7 @@ export async function POST(request: NextRequest) {
           boardsWon: foundUser.boardsWon ?? 0,
         },
         team: team
-          ? { id: team.id, name: team.name, tag: team.tag, logo: team.logo }
+          ? { id: team.id, name: team.name, tag: team.tag, logo: toStorageProxyUrl(team.logo, true) || null }
           : null,
         playerTeams,
         captainDesks,
