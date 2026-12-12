@@ -22,6 +22,7 @@ import { combiRoundLabel, slotsForCombiFormat } from '@/lib/combi-round-label';
 import { gradingSettingKey } from '@/lib/grading';
 import { extractGradeAndTargetMaps } from '@/lib/actions/playerScoreActions';
 import { memoryCache } from '@/lib/memory-cache';
+import { toStorageProxyUrl } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -363,7 +364,7 @@ export async function GET(request: NextRequest) {
               id: oppTeam.id,
               name: oppTeam.name,
               tag: oppTeam.tag,
-              logo: oppTeam.logo,
+              logo: toStorageProxyUrl(oppTeam.logo, true) || null,
               captainName: oppTeam.captain?.name || oppTeam.captain?.username || null,
             }
           : null,
@@ -383,7 +384,7 @@ export async function GET(request: NextRequest) {
           id: team.id,
           name: team.name,
           tag: team.tag,
-          logo: team.logo,
+          logo: toStorageProxyUrl(team.logo, true) || null,
           captainName: team.captain?.name || team.captain?.username || null,
           kind: isSpocTeam ? 'SPOC' : 'MAIN',
         },

@@ -28,6 +28,7 @@ import { TEAM_TYPE_SPOC } from '@/lib/spoc-teams';
 import { combiRoundLabel } from '@/lib/combi-round-label';
 import { resolveEffectiveTeamCombi, type ResolvedTeamCombi } from '@/lib/combi-fallback';
 import { formatToIst } from '@/lib/ist-time';
+import { toStorageProxyUrl } from '@/lib/supabase';
 import * as XLSX from 'xlsx';
 interface TeamInfo {
   name: string;
@@ -1097,8 +1098,8 @@ export default function DailyCombisClient({
             });
             const t1Info = TEAMS_INFO[t1Face.name];
             const t2Info = TEAMS_INFO[t2Face.name];
-            const t1Logo = dbTeam1?.logo || (t1Face.logo !== '/logo.png' ? t1Face.logo : '');
-            const t2Logo = dbTeam2?.logo || (t2Face.logo !== '/logo.png' ? t2Face.logo : '');
+            const t1Logo = toStorageProxyUrl(dbTeam1?.logo) || (t1Face.logo !== '/logo.png' ? t1Face.logo : '');
+            const t2Logo = toStorageProxyUrl(dbTeam2?.logo) || (t2Face.logo !== '/logo.png' ? t2Face.logo : '');
             const t1 = {
               name: dbTeam1?.name || t1Face.name,
               tag: dbTeam1?.tag || t1Face.tag,

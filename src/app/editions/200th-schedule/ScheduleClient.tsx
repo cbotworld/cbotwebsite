@@ -266,9 +266,15 @@ function getDetailedMatchCombiData({
     const r1 = combi1.rounds?.[idx];
     const r2 = combi2.rounds?.[idx];
 
-    const t1PlayerList = (ev.team1PlayerIds && ev.team1PlayerIds.length > 0 ? ev.team1PlayerIds : (r1?.playerIds || [])).map((id: any) => {
-      const pId = String(id || '');
-      const name = rosterMap1.get(pId) || (r1?.players && r1.players[0]) || 'Player';
+    const t1RawIds: string[] = Array.from(
+      new Set(
+        (ev.team1PlayerIds && ev.team1PlayerIds.length > 0 ? ev.team1PlayerIds : (r1?.playerIds || []))
+          .map((id: any) => String(id || '').trim())
+          .filter(Boolean),
+      ),
+    );
+    const t1PlayerList = t1RawIds.map((pId: string, pIdx: number) => {
+      const name = rosterMap1.get(pId) || (r1?.players && r1.players[pIdx]) || 'Player';
       const scoreObj = scoreMap[pId];
       const isWO = Boolean(scoreObj?.isWalkover);
       return {
@@ -280,9 +286,15 @@ function getDetailedMatchCombiData({
       };
     });
 
-    const t2PlayerList = (ev.team2PlayerIds && ev.team2PlayerIds.length > 0 ? ev.team2PlayerIds : (r2?.playerIds || [])).map((id: any) => {
-      const pId = String(id || '');
-      const name = rosterMap2.get(pId) || (r2?.players && r2.players[0]) || 'Player';
+    const t2RawIds: string[] = Array.from(
+      new Set(
+        (ev.team2PlayerIds && ev.team2PlayerIds.length > 0 ? ev.team2PlayerIds : (r2?.playerIds || []))
+          .map((id: any) => String(id || '').trim())
+          .filter(Boolean),
+      ),
+    );
+    const t2PlayerList = t2RawIds.map((pId: string, pIdx: number) => {
+      const name = rosterMap2.get(pId) || (r2?.players && r2.players[pIdx]) || 'Player';
       const scoreObj = scoreMap[pId];
       const isWO = Boolean(scoreObj?.isWalkover);
       return {

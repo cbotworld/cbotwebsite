@@ -51,22 +51,28 @@ export function resolveRoundPlayerIds(round: LineupRound | undefined, roster: Ro
   const fromNames = (round.players || []).map((n) => String(n || '').trim()).filter(Boolean);
 
   const matchedIds: string[] = [];
+  const addId = (id: string) => {
+    if (id && !matchedIds.includes(id)) {
+      matchedIds.push(id);
+    }
+  };
+
   for (const id of fromIds) {
     if (rosterIds.has(id)) {
-      matchedIds.push(id);
+      addId(id);
     } else {
       const byN = byName.get(normName(id));
-      if (byN) matchedIds.push(byN);
-      else matchedIds.push(id);
+      if (byN) addId(byN);
+      else if (roster.length === 0) addId(id);
     }
   }
   for (const name of fromNames) {
     const id = byName.get(normName(name));
-    if (id && !matchedIds.includes(id)) {
-      matchedIds.push(id);
+    if (id) {
+      addId(id);
     }
   }
-  return matchedIds.length > 0 ? matchedIds : fromIds;
+  return matchedIds.length > 0 ? matchedIds : Array.from(new Set(fromIds));
 }
 
 export function parseSavedLineups(raw?: string | null): Record<string, { rounds?: LineupRound[]; submittedAt?: string }> {

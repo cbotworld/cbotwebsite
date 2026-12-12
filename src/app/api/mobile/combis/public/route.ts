@@ -9,6 +9,7 @@ import { ensureOfficialDayDates } from '@/lib/edition-day-dates';
 import { resolveCurrentEdition } from '@/lib/current-edition';
 import { combiRoundLabel } from '@/lib/combi-round-label';
 import { memoryCache } from '@/lib/memory-cache';
+import { toStorageProxyUrl } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,7 +113,7 @@ function teamPayload(
     id: team?.id || face.name,
     name: face.name,
     tag: face.tag,
-    logo: face.logo,
+    logo: toStorageProxyUrl(face.logo, true) || null,
     captainName: team?.captain?.name || team?.captain?.username || null,
     savedLineups: team?.savedLineups || null,
   };

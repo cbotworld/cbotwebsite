@@ -319,8 +319,8 @@ export async function fetchProfile(): Promise<ProfilePayload> {
   const data = await readJson(res);
   if (!data.success) throw new Error(data.error || 'Failed to load profile.');
   return {
-    user: data.user,
-    team: data.team || null,
+    user: data.user ? { ...data.user, image: resolveMobileImageUrl(data.user.image) } : data.user,
+    team: data.team ? { ...data.team, logo: resolveMobileImageUrl(data.team.logo) } : null,
     editionStats: data.editionStats || null,
     targetHistory: data.targetHistory || [],
     averageHistory: data.averageHistory || [],
@@ -496,7 +496,15 @@ export async function fetchPublicCombis(): Promise<{ days: PublicCombiDay[] }> {
   });
   const data = await readJson(res);
   if (!data.success) throw new Error(data.error || 'Failed to load combis.');
-  return { days: Array.isArray(data.days) ? data.days : [] };
+  const days = (Array.isArray(data.days) ? data.days : []).map((day: any) => ({
+    ...day,
+    matches: (Array.isArray(day.matches) ? day.matches : []).map((m: any) => ({
+      ...m,
+      team1: m.team1 ? { ...m.team1, logo: resolveMobileImageUrl(m.team1.logo) } : m.team1,
+      team2: m.team2 ? { ...m.team2, logo: resolveMobileImageUrl(m.team2.logo) } : m.team2,
+    })),
+  }));
+  return { days };
 }
 
 export type StandingsPayload = {
@@ -532,7 +540,11 @@ export async function fetchCombis(opts?: { teamId?: string; desk?: 'MAIN' | 'SPO
   if (!data.success) throw new Error(data.error || 'Failed to load combis.');
   return {
     ...data,
-    days: Array.isArray(data.days) ? data.days : [],
+    team: data.team ? { ...data.team, logo: resolveMobileImageUrl(data.team.logo) } : data.team,
+    days: (Array.isArray(data.days) ? data.days : []).map((day: any) => ({
+      ...day,
+      opponent: day.opponent ? { ...day.opponent, logo: resolveMobileImageUrl(day.opponent.logo) } : day.opponent,
+    })),
     members: Array.isArray(data.members) ? data.members : [],
     roundsMeta: Array.isArray(data.roundsMeta) ? data.roundsMeta : [],
     captainDesks: Array.isArray(data.captainDesks) ? data.captainDesks : [],
