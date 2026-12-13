@@ -289,15 +289,8 @@ export async function getPlayerMatchSchedule(
     userGradeMap.set(ug.userId, ug.grade);
   }
 
-  const roundFormats = (edition as any)?.patterns?.map((bp: any) => bp.matchFormat || 'SINGLES').filter(Boolean) || [
-    'SINGLES',
-    'SINGLES',
-    'SINGLES',
-    'SINGLES',
-    'DOUBLES',
-    'TRIPLES',
-    'TRIPLES',
-  ];
+  const roundFormats =
+    (edition as any)?.patterns?.map((bp: any) => bp.matchFormat || 'SINGLES').filter(Boolean) || [];
 
   const days = !team || (isAdvancePlay && (!hasStages || !isEnrolledInEdition))
     ? []

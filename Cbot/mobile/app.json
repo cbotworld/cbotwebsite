@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cbot",
     "slug": "cbot",
-    "version": "1.4.8",
+    "version": "1.4.9",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -42,7 +42,7 @@
     },
     "android": {
       "package": "com.cbotworld",
-      "versionCode": 50,
+      "versionCode": 51,
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {

@@ -529,6 +529,10 @@ function withKeepLiveInBackground(config) {
     addUsesPermission(mod.modResults, 'android.permission.WAKE_LOCK');
 
     const app = mod.modResults.manifest.application?.[0];
+    if (app?.$) {
+      // Prevent Android Auto Backup from restoring stale AsyncStorage sessions across reinstalls.
+      app.$['android:allowBackup'] = 'false';
+    }
     const activities = app?.activity || [];
     const main = activities.find(
       (item) => item.$?.['android:name'] === '.MainActivity' || item.$?.['android:name']?.endsWith('MainActivity'),

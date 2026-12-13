@@ -25,6 +25,7 @@ import {
   submitPlayerDayScore,
   getSession,
   isConnectionError,
+  isSessionExpiredError,
   type DayScoreInfo,
   type MatchDetails,
   type MobileTeam,
@@ -85,7 +86,7 @@ export function DashboardScreen({ navigation }: Props) {
   const [scoreInfo, setScoreInfo] = useState<DayScoreInfo | null>(null);
   const [savingDay, setSavingDay] = useState<number | null>(null);
   const [boardDay, setBoardDay] = useState<number | null>(null);
-  const { dialog, showSuccess, showError, showWarn } = useAppDialog();
+  const { dialog, showDialog, showSuccess, showError, showWarn } = useAppDialog();
 
   const load = useCallback(async (view: 'MAIN' | 'SPOC' = playerView, slot: 'A' | 'B' = editionSlot) => {
     if (!getSession()?.token) {
@@ -111,12 +112,28 @@ export function DashboardScreen({ navigation }: Props) {
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Could not load schedule.';
+      if (isSessionExpiredError(e)) {
+        setMatches([]);
+        setTeam(null);
+        setWarning(null);
+        showDialog({
+          variant: 'warn',
+          title: 'Session Expired',
+          message,
+          buttons: [
+            {
+              label: 'Log In Again',
+              style: 'primary',
+              onPress: () => navigation.getParent()?.navigate('Login'),
+            },
+          ],
+        });
+        return;
+      }
       setWarning(message);
       const title = isConnectionError(e)
         ? 'Internet Connection Issue'
-        : message.toLowerCase().includes('session has expired')
-          ? 'Session Expired'
-          : 'Schedule Error';
+        : 'Schedule Error';
       showWarn(title, message);
     } finally {
       setLoading(false);

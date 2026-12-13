@@ -265,6 +265,20 @@ async function safeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   }
 }
 
+export const SESSION_EXPIRED_MESSAGE =
+  'Your session has expired. Please log in again.';
+
+export function isSessionExpiredError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return msg.includes('session has expired') || msg.includes('unauthorized');
+}
+
+function clearStaleSessionOnUnauthorized() {
+  if (getSession()?.token) {
+    setSession(null);
+  }
+}
+
 async function readJson(res: Response) {
   let text = '';
   try {
@@ -274,13 +288,17 @@ async function readJson(res: Response) {
   }
   try {
     const parsed = JSON.parse(text);
-    if (res.status === 401 && (!parsed?.error || parsed.error === 'Unauthorized')) {
-      parsed.error = 'Your session has expired. Please log out and log in again.';
+    if (res.status === 401) {
+      clearStaleSessionOnUnauthorized();
+      if (!parsed?.error || parsed.error === 'Unauthorized') {
+        parsed.error = SESSION_EXPIRED_MESSAGE;
+      }
     }
     return parsed;
   } catch {
     if (res.status === 401) {
-      throw new Error('Your session has expired. Please log out and log in again.');
+      clearStaleSessionOnUnauthorized();
+      throw new Error(SESSION_EXPIRED_MESSAGE);
     }
     if (res.status >= 502 && res.status <= 504) {
       throw new Error(CONNECTION_ERROR_MESSAGE);

@@ -239,6 +239,8 @@ function applyPairings(
   dayDates: DayDatesInput,
   now: Date,
   stageId?: string,
+  roundFormats?: string[],
+  userGradeMap?: Map<string, string>,
 ) {
   for (const pair of pairings) {
     if (stageId && pair.stageId && pair.stageId !== stageId) continue;
@@ -249,8 +251,8 @@ function applyPairings(
     const r1 = rowsByTeam.get(pair.team1Id);
     const r2 = rowsByTeam.get(pair.team2Id);
     if (!t1 || !t2 || !r1 || !r2) continue;
-    const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber: pair.dayNumber });
-    const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber: pair.dayNumber });
+    const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber: pair.dayNumber, roundFormats, userGradeMap });
+    const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber: pair.dayNumber, roundFormats, userGradeMap });
     const result = scoreMatchDay(
       combi1.rounds,
       combi2.rounds,
@@ -358,6 +360,8 @@ export function buildStageStandingBlocks(opts: {
   dayDates?: DayDatesInput;
   now?: Date;
   currentDay?: number;
+  roundFormats?: string[];
+  userGradeMap?: Map<string, string>;
 }): StageStandingBlock[] {
   const now = opts.now || new Date();
   const pairings = opts.pairings?.length ? opts.pairings : pairingsFromStages(opts.stages);
@@ -382,8 +386,18 @@ export function buildStageStandingBlocks(opts: {
             let winnerTeamId: string | null = null;
             let events: any[] = [];
             if (ready && t1 && t2) {
-              const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber: day });
-              const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber: day });
+              const combi1 = resolveEffectiveTeamCombi({
+                team: t1,
+                dayNumber: day,
+                roundFormats: opts.roundFormats,
+                userGradeMap: opts.userGradeMap,
+              });
+              const combi2 = resolveEffectiveTeamCombi({
+                team: t2,
+                dayNumber: day,
+                roundFormats: opts.roundFormats,
+                userGradeMap: opts.userGradeMap,
+              });
               const result = scoreMatchDay(
                 combi1.rounds,
                 combi2.rounds,
@@ -447,7 +461,7 @@ export function buildStageStandingBlocks(opts: {
       const groupTables = groups.map((group) => {
         const groupTeams = group.teamIds.map((id) => teamsById.get(id)).filter(Boolean) as StandingTeam[];
         const rowsByTeam = new Map(groupTeams.map((t) => [t.id, emptyRow(t)]));
-        applyPairings(rowsByTeam, teamsById, pairings, daySet, opts.scores, opts.dayDates, now, stage.id);
+        applyPairings(rowsByTeam, teamsById, pairings, daySet, opts.scores, opts.dayDates, now, stage.id, opts.roundFormats, opts.userGradeMap);
         for (const team of groupTeams) {
           const row = rowsByTeam.get(team.id)!;
           applyBonuses(row, team, days, opts.scores, opts.dayDates, now);

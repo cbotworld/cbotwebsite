@@ -229,6 +229,7 @@ function getDetailedMatchCombiData({
   dbScores,
   stages = [],
   userGradeMap = {},
+  roundFormats = [],
   revealed = false,
 }: {
   dayNumber: number;
@@ -238,6 +239,7 @@ function getDetailedMatchCombiData({
   dbScores: any[];
   stages?: any[];
   userGradeMap?: Record<string, string>;
+  roundFormats?: string[];
   revealed?: boolean;
 }) {
   if (!revealed) return null;
@@ -249,9 +251,10 @@ function getDetailedMatchCombiData({
   const roster2 = teamRoster(t2);
   const rosterMap1 = new Map(roster1.map((p) => [p.id, p.name || 'Player']));
   const rosterMap2 = new Map(roster2.map((p) => [p.id, p.name || 'Player']));
+  const gradeMap = new Map(Object.entries(userGradeMap));
 
-  const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber });
-  const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber });
+  const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber, roundFormats, userGradeMap: gradeMap });
+  const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber, roundFormats, userGradeMap: gradeMap });
 
   const scoreMap = resolveEffectiveScoreMapForDay({
     dayNumber,
@@ -366,6 +369,7 @@ export function ScheduleClient({
   const [dbTeams, setDbTeams] = React.useState<any[]>([]);
   const [dbScores, setDbScores] = React.useState<any[]>([]);
   const [userGradeMap, setUserGradeMap] = React.useState<Record<string, string>>({});
+  const [roundFormats, setRoundFormats] = React.useState<string[]>([]);
   const [dayDatesMap, setDayDatesMap] = React.useState<Record<number, string>>({});
   const [selectedMatch, setSelectedMatch] = React.useState<{
     dayNumber: number;
@@ -393,9 +397,10 @@ export function ScheduleClient({
       dbScores,
       stages,
       userGradeMap,
+      roundFormats,
       revealed: isSelectedMatchRevealed,
     });
-  }, [selectedMatch, isSelectedMatchRevealed, dbTeams, dbScores, stages, userGradeMap]);
+  }, [selectedMatch, isSelectedMatchRevealed, dbTeams, dbScores, stages, userGradeMap, roundFormats]);
 
   const [activeMatchVideoPlayer, setActiveMatchVideoPlayer] = React.useState<string | null>(null);
 
@@ -447,6 +452,9 @@ export function ScheduleClient({
         setDbTeams(res.teams || []);
         setDbScores(res.scores || []);
         setUserGradeMap((res as any).userGradeMap || {});
+        setRoundFormats(
+          (res.edition as any)?.patterns?.map((p: any) => p.matchFormat || 'SINGLES').filter(Boolean) || []
+        );
         setDayDatesMap(dayDates);
         setScheduleDays(
           buildOrganizerScheduleDays({
@@ -484,8 +492,9 @@ export function ScheduleClient({
       const t1 = findTeamByKey(team1Name, dbTeams);
       const t2 = findTeamByKey(team2Name, dbTeams);
       if (!t1 || !t2) return null;
-      const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber: dayNum });
-      const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber: dayNum });
+      const gradeMap = new Map(Object.entries(userGradeMap));
+      const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber: dayNum, roundFormats, userGradeMap: gradeMap });
+      const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber: dayNum, roundFormats, userGradeMap: gradeMap });
       const scoreMap = resolveEffectiveScoreMapForDay({
         dayNumber: dayNum,
         dbTeams,
@@ -501,7 +510,7 @@ export function ScheduleClient({
         scoreMap
       );
     },
-    [dayDatesMap, nowMs, dbTeams, dbScores, stages, userGradeMap]
+    [dayDatesMap, nowMs, dbTeams, dbScores, stages, userGradeMap, roundFormats]
   );
 
   const filteredDays = scheduleDays.filter((d) => {

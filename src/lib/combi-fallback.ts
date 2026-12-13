@@ -93,13 +93,16 @@ export function playersCountForFormat(fmt: string): number {
 
 export function generateGradeSequenceLineup(
   members: GenericMember[],
-  roundFormats: string[] = ['SINGLES', 'SINGLES', 'SINGLES', 'DOUBLES', 'DOUBLES', 'TRIPLES', 'TRIPLES', 'DOUBLES', 'SINGLES'],
+  roundFormats: string[] = [],
   userGradeMap?: Map<string, string>
 ): LineupRound[] {
   const sorted = sortRosterByGrade(members, userGradeMap);
-  const cleanFormats = roundFormats.length
-    ? roundFormats.map((f) => String(f || 'SINGLES').toUpperCase())
-    : ['SINGLES', 'SINGLES', 'SINGLES', 'DOUBLES', 'DOUBLES', 'TRIPLES', 'TRIPLES', 'DOUBLES', 'SINGLES'];
+  const cleanFormats = roundFormats
+    .map((f) => String(f || '').trim().toUpperCase())
+    .filter(Boolean);
+  if (cleanFormats.length === 0) {
+    return [];
+  }
 
   let playerCursor = 0;
   const rounds: LineupRound[] = [];

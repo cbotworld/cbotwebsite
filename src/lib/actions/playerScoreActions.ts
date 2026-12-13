@@ -69,7 +69,20 @@ export async function loadEditionById(editionId?: string | null) {
   return await memoryCache.getOrSet(`edition_by_id_${editionId}`, 180, async () => {
     const edition = await prisma.edition.findUnique({
       where: { id: editionId },
-      select: { id: true, title: true, number: true, dayDates: true, totalDays: true, status: true, tournamentStartDate: true, slot: true },
+      select: {
+        id: true,
+        title: true,
+        number: true,
+        dayDates: true,
+        totalDays: true,
+        status: true,
+        tournamentStartDate: true,
+        slot: true,
+        patterns: {
+          orderBy: { sequence: 'asc' },
+          select: { matchFormat: true },
+        },
+      },
     });
     return ensureOfficialDayDates(edition);
   });
@@ -1413,6 +1426,9 @@ async function loadPublicStandings(editionId?: string, options?: { skipSnapshotR
     effectiveFrom: l.effectiveFrom,
   }));
 
+  const roundFormats: string[] =
+    (edition as any)?.patterns?.map((p: any) => p.matchFormat || 'SINGLES').filter(Boolean) || [];
+
   const blocks = buildStageStandingBlocks({
     stages,
     teams: standingTeams,
@@ -1420,12 +1436,14 @@ async function loadPublicStandings(editionId?: string, options?: { skipSnapshotR
     logs: logRows,
     pairings,
     dayDates: edition.dayDates,
+    roundFormats,
+    userGradeMap,
   });
 
   const finals = blocks.find((b) => b.kind === 'FINALS');
   const placement = finals?.knockout ? placementRanking(finals.knockout) : [];
 
-  const eventWinsMap = computeEventWinsMap(standingTeams, pairings, scoreRows, edition.dayDates, undefined, userGradeMap);
+  const eventWinsMap = computeEventWinsMap(standingTeams, pairings, scoreRows, edition.dayDates, undefined, userGradeMap, roundFormats);
 
   const rosterPlayers = standingTeams
     .filter((t) => t.teamType !== 'SPOC_EXHIBITION')
