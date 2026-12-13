@@ -150,7 +150,7 @@ function playerDetailsFor(ids: string[], team: StandingTeam, map: Record<string,
       id,
       name,
       score: typeof s?.score === 'number' ? s.score : null,
-      isWalkover: Boolean(s?.isWalkover),
+      isWalkover: !s || Boolean(s.isWalkover),
     };
   });
 }
@@ -159,7 +159,8 @@ function namesFor(ids: string[], team: StandingTeam, map?: Record<string, { scor
   const byId = new Map(team.members.map((m) => [m.id, String(m.name || '').trim() || 'Player']));
   return ids.map((id) => {
     const name = byId.get(id) || 'Player';
-    const isWO = map?.[id]?.isWalkover;
+    const s = map?.[id];
+    const isWO = map ? (!s || Boolean(s.isWalkover)) : false;
     return isWO ? `${name} [Walkover]` : name;
   }).join(', ');
 }
