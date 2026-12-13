@@ -170,12 +170,14 @@ function resolveEffectiveScoreMapForDay({
   dbScores,
   stages = [],
   userGradeMap = {},
+  roundFormats = [],
 }: {
   dayNumber: number;
   dbTeams: any[];
   dbScores: any[];
   stages?: any[];
   userGradeMap?: Record<string, string>;
+  roundFormats?: string[];
 }) {
   const formattedTeams = formatTeamsForWalkover(dbTeams, userGradeMap);
   const pairings = resolveOrganizerPairings(stages, dbTeams);
@@ -206,6 +208,7 @@ function resolveEffectiveScoreMapForDay({
     existingScores: dbScores || [],
     userGradeMap: gradeMap,
     userTargetMap: targetMap,
+    roundFormats,
   });
 
   const map: Record<string, { score: number; slams: number; isWalkover?: boolean }> = {};
@@ -262,6 +265,7 @@ function getDetailedMatchCombiData({
     dbScores,
     stages,
     userGradeMap,
+    roundFormats,
   });
   const matchResult = scoreMatchDay(combi1.rounds, combi2.rounds, roster1, roster2, scoreMap);
 
@@ -501,6 +505,7 @@ export function ScheduleClient({
         dbScores,
         stages,
         userGradeMap,
+        roundFormats,
       });
       return scoreMatchDay(
         combi1.rounds,

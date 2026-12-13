@@ -137,6 +137,7 @@ export function resolveDayWalkoversAndScores(opts: {
   existingScores: Array<{ userId: string; dayNumber: number; score: number; slams: number; boards?: unknown }>;
   userGradeMap?: Map<string, string>;
   userTargetMap?: Map<string, number>;
+  roundFormats?: string[];
 }): {
   effectiveScores: Array<{
     userId: string;
@@ -152,7 +153,7 @@ export function resolveDayWalkoversAndScores(opts: {
   }>;
   walkoverContexts: Map<string, WalkoverPlayerContext>;
 } {
-  const { dayNumber, teams, pairings, existingScores, userGradeMap, userTargetMap } = opts;
+  const { dayNumber, teams, pairings, existingScores, userGradeMap, userTargetMap, roundFormats } = opts;
 
   const scoreMap = new Map<string, { score: number; slams: number; boards?: unknown }>();
   for (const s of existingScores) {
@@ -196,8 +197,8 @@ export function resolveDayWalkoversAndScores(opts: {
     const t1 = teamMap.get(pair.team1Id);
     const t2 = teamMap.get(pair.team2Id);
     if (!t1 || !t2) continue;
-    const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber, userGradeMap });
-    const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber, userGradeMap });
+    const combi1 = resolveEffectiveTeamCombi({ team: t1, dayNumber, roundFormats, userGradeMap });
+    const combi2 = resolveEffectiveTeamCombi({ team: t2, dayNumber, roundFormats, userGradeMap });
 
     const rounds1: LineupRound[] = combi1.rounds || [];
     const rounds2: LineupRound[] = combi2.rounds || [];

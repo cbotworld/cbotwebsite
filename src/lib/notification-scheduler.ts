@@ -218,6 +218,10 @@ export async function dispatchNotifications(
     ? await prisma.edition.findUnique({
         where: { id: editionRef.id },
         include: {
+          patterns: {
+            orderBy: { sequence: 'asc' },
+            select: { matchFormat: true },
+          },
           teams: {
             include: {
               members: {
@@ -691,9 +695,11 @@ export async function dispatchNotifications(
       const t1Name = pair.team1Name || team1.name;
       const t2Name = pair.team2Name || team2.name;
 
-      // Resolve effective combis (Singles, Doubles, Triples)
-      const combi1 = resolveEffectiveTeamCombi({ team: team1 as any, dayNumber });
-      const combi2 = resolveEffectiveTeamCombi({ team: team2 as any, dayNumber });
+      // Resolve effective combis using edition's roundFormats
+      const roundFormats: string[] =
+        (activeEdition as any)?.patterns?.map((p: any) => p.matchFormat || 'SINGLES').filter(Boolean) || [];
+      const combi1 = resolveEffectiveTeamCombi({ team: team1 as any, dayNumber, roundFormats });
+      const combi2 = resolveEffectiveTeamCombi({ team: team2 as any, dayNumber, roundFormats });
 
       const matchResult = scoreMatchDay(
         combi1.rounds,

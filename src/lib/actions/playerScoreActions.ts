@@ -1140,6 +1140,7 @@ function resolveAllEffectiveScores(
   userGradeMap: Map<string, string>,
   userTargetMap: Map<string, number>,
   dayDates?: DayDatesInput,
+  roundFormats?: string[],
   now = new Date(),
 ) {
   const allEffectiveScores: Array<{
@@ -1182,6 +1183,7 @@ function resolveAllEffectiveScores(
         existingScores,
         userGradeMap,
         userTargetMap,
+        roundFormats,
       });
       allEffectiveScores.push(...effectiveScores);
     }
@@ -1251,7 +1253,9 @@ async function loadPublicScoreboard() {
     }
   }
   const pairings = pairingsFromStages(stages);
-  const allEffectiveScores = resolveAllEffectiveScores(maxDay, rosterTeams, pairings, scores, userGradeMap, userTargetMap, edition.dayDates);
+  const roundFormats: string[] =
+    (edition as any)?.patterns?.map((p: any) => p.matchFormat || 'SINGLES').filter(Boolean) || [];
+  const allEffectiveScores = resolveAllEffectiveScores(maxDay, rosterTeams, pairings, scores, userGradeMap, userTargetMap, edition.dayDates, roundFormats);
 
   const days: Array<{ dayNumber: number; published: boolean; calendarDate: string }> = [];
   for (let d = 1; d <= maxDay; d += 1) {
@@ -1405,7 +1409,9 @@ async function loadPublicStandings(editionId?: string, options?: { skipSnapshotR
     }
   }
   const pairings = pairingsFromStages(stages);
-  const allEffectiveScores = resolveAllEffectiveScores(maxDay, standingTeams, pairings, scores, userGradeMap, userTargetMap, edition.dayDates);
+  const roundFormats: string[] =
+    (edition as any)?.patterns?.map((p: any) => p.matchFormat || 'SINGLES').filter(Boolean) || [];
+  const allEffectiveScores = resolveAllEffectiveScores(maxDay, standingTeams, pairings, scores, userGradeMap, userTargetMap, edition.dayDates, roundFormats);
 
   const scoreRows: PlayerDayScoreRow[] = allEffectiveScores.map((s) => ({
     userId: s.userId,
@@ -1425,9 +1431,6 @@ async function loadPublicStandings(editionId?: string, options?: { skipSnapshotR
     average: l.average,
     effectiveFrom: l.effectiveFrom,
   }));
-
-  const roundFormats: string[] =
-    (edition as any)?.patterns?.map((p: any) => p.matchFormat || 'SINGLES').filter(Boolean) || [];
 
   const blocks = buildStageStandingBlocks({
     stages,
