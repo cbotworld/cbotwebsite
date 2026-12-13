@@ -63,28 +63,22 @@ function youtubeError(payload: any, fallback: string): never {
   const reason = payload?.error?.errors?.[0]?.reason;
   const message = payload?.error?.message || fallback;
 
+  let friendlyMessage = message;
   if (reason === 'concurrentBroadcastsExceedLimit') {
-    throw new Error(
-      'Too many live streams are active on the CBOT channel right now. Please wait a few minutes and try again.',
-    );
-  }
-  if (reason === 'userBroadcastsExceedLimit') {
-    throw new Error(
-      'Too many active or scheduled broadcasts on the CBOT channel. End old streams first or try again shortly.',
-    );
-  }
-  if (reason === 'userRequestsExceedRateLimit' || reason === 'rateLimitExceeded') {
-    throw new Error(
-      'Multiple players are going live at the same time. Please wait 2–5 minutes and tap Go Live again.',
-    );
-  }
-  if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
-    throw new Error(
-      'YouTube daily API quota is full for today. Please contact the organizer.',
-    );
+    friendlyMessage =
+      'Too many live streams are active on the CBOT channel right now. Please wait a few minutes and try again.';
+  } else if (reason === 'userBroadcastsExceedLimit') {
+    friendlyMessage =
+      'Too many active or scheduled broadcasts on the CBOT channel. End old streams first or try again shortly.';
+  } else if (reason === 'userRequestsExceedRateLimit' || reason === 'rateLimitExceeded') {
+    friendlyMessage =
+      'Multiple players are going live at the same time. Please wait 2–5 minutes and tap Go Live again.';
+  } else if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
+    friendlyMessage =
+      'YouTube daily API quota is full for today. Please contact the organizer.';
   }
 
-  const err: any = new Error(message);
+  const err: any = new Error(friendlyMessage);
   err.error = payload?.error;
   err.reason = reason;
   err.code = payload?.error?.code;
@@ -147,7 +141,15 @@ export async function getYouTubeChannelPool(): Promise<YouTubeChannelConfig[]> {
   return channels.filter((c) => c.channelIndex === 1);
 }
 
+const accessTokenCache = new Map<string, { token: string; expiresAt: number }>();
+
 export async function getAccessTokenForChannel(channel: YouTubeChannelConfig): Promise<string> {
+  const cacheKey = `${channel.channelIndex}:${channel.refreshToken.slice(-12)}`;
+  const cached = accessTokenCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.token;
+  }
+
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -166,6 +168,11 @@ export async function getAccessTokenForChannel(channel: YouTubeChannelConfig): P
         `Failed to refresh access token for YouTube ${channel.label}.`,
     );
   }
+  const expiresInSec = Number(tokenData.expires_in) || 3600;
+  accessTokenCache.set(cacheKey, {
+    token: tokenData.access_token as string,
+    expiresAt: Date.now() + Math.max(60, expiresInSec - 300) * 1000,
+  });
   return tokenData.access_token as string;
 }
 
@@ -274,7 +281,7 @@ async function fetchYouTubeWithRetry(
   url: string,
   options: RequestInit,
   contextLabel: string,
-  maxRetries = 3,
+  maxRetries = 2,
 ): Promise<any> {
   let lastErrorPayload: any = null;
 
@@ -291,12 +298,14 @@ async function fetchYouTubeWithRetry(
       const isQuotaOrLimit = isYouTubeQuotaOrLimitError(data);
       const reason = data?.error?.errors?.[0]?.reason || '';
 
-      // If it's a rate limit, velocity limit, or temporary server error and we have retries left, wait with exponential backoff + jitter
+      // Avoid hammering YouTube on daily quota errors; only retry transient rate/server errors with gentle backoff.
+      const isDailyQuota = reason === 'quotaExceeded' || reason === 'dailyLimitExceeded';
       if (
+        !isDailyQuota &&
         attempt < maxRetries - 1 &&
         (isQuotaOrLimit || res.status === 429 || res.status === 500 || res.status === 503)
       ) {
-        const delayMs = 1500 * Math.pow(2, attempt) + Math.floor(Math.random() * 500);
+        const delayMs = 2500 * Math.pow(2, attempt) + Math.floor(Math.random() * 600);
         console.warn(
           `[YouTube Live] Rate limit / retryable error on ${contextLabel} (attempt ${attempt + 1}/${maxRetries}): reason=${reason}. Waiting ${delayMs}ms before retrying...`,
         );
@@ -307,7 +316,7 @@ async function fetchYouTubeWithRetry(
       return data;
     } catch (fetchErr: any) {
       if (attempt < maxRetries - 1) {
-        const delayMs = 1500 * Math.pow(2, attempt);
+        const delayMs = 2000 * Math.pow(2, attempt);
         console.warn(`[YouTube Live] Network error on ${contextLabel} (attempt ${attempt + 1}/${maxRetries}). Retrying in ${delayMs}ms...`);
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
@@ -399,114 +408,159 @@ async function createLiveSessionOnChannel(
   };
 }
 
+let lastCleanupRunAt = 0;
+let activeCleanupPromise: Promise<number> | null = null;
+const CLEANUP_THROTTLE_MS = 3 * 60 * 1000;
+
 /**
  * Automatically discovers any broadcasts that are in 'ready' or 'created' status
  * with 0 seconds duration (older than minAgeMinutes, default 5m) and deletes them from YouTube.
- * This ensures ghost / unstarted sessions never accumulate and trigger YouTube rate limits.
+ * Throttled so concurrent Go Live taps don't hammer the YouTube API.
  */
-export async function cleanupOrphanedReadyBroadcasts(minAgeMinutes = 5): Promise<number> {
-  try {
-    const pool = await getYouTubeChannelPool();
-    if (pool.length === 0) return 0;
+export async function cleanupOrphanedReadyBroadcasts(minAgeMinutes = 5, force = false): Promise<number> {
+  if (activeCleanupPromise) return activeCleanupPromise;
+  if (!force && Date.now() - lastCleanupRunAt < CLEANUP_THROTTLE_MS) {
+    return 0;
+  }
 
-    let totalDeleted = 0;
-    const cutoffTime = Date.now() - minAgeMinutes * 60 * 1000;
+  lastCleanupRunAt = Date.now();
+  activeCleanupPromise = (async () => {
+    try {
+      const pool = await getYouTubeChannelPool();
+      if (pool.length === 0) return 0;
 
-    for (const channel of pool) {
-      try {
-        const accessToken = await getAccessTokenForChannel(channel);
-        const url = 'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status&broadcastStatus=upcoming&maxResults=50';
-        const res = await fetch(url, { headers: ytHeaders(accessToken) });
-        const data = await res.json();
+      let totalDeleted = 0;
+      const cutoffTime = Date.now() - minAgeMinutes * 60 * 1000;
 
-        if (!data.items || !Array.isArray(data.items) || data.items.length === 0) {
-          continue;
-        }
+      for (const channel of pool) {
+        try {
+          const accessToken = await getAccessTokenForChannel(channel);
+          const url = 'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status&broadcastStatus=upcoming&maxResults=50';
+          const res = await fetch(url, { headers: ytHeaders(accessToken) });
+          const data = await res.json();
 
-        for (const item of data.items) {
-          const status = item.status?.lifeCycleStatus;
-          if (status !== 'ready' && status !== 'created') continue;
+          if (!data.items || !Array.isArray(data.items) || data.items.length === 0) {
+            continue;
+          }
 
-          const scheduledTime = new Date(
-            item.snippet?.scheduledStartTime || item.snippet?.publishedAt || 0,
-          ).getTime();
+          const candidates = data.items.filter((item: any) => {
+            const status = item.status?.lifeCycleStatus;
+            if (status !== 'ready' && status !== 'created') return false;
+            const scheduledTime = new Date(
+              item.snippet?.scheduledStartTime || item.snippet?.publishedAt || 0,
+            ).getTime();
+            return scheduledTime <= cutoffTime;
+          });
 
-          // Only evaluate items older than minAgeMinutes so we don't interfere with a player currently in the middle of Go Live setup
-          if (scheduledTime > cutoffTime) continue;
+          if (candidates.length === 0) continue;
 
-          // Check video duration to guarantee it is 0s
-          const vRes = await fetch(
-            `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${encodeURIComponent(item.id)}`,
-            { headers: ytHeaders(accessToken) },
-          );
-          const vData = await vRes.json();
-          const duration = vData.items?.[0]?.contentDetails?.duration;
-
-          // P0D or PT0S or empty duration means 0s recorded
-          if (!duration || duration === 'P0D' || duration === 'PT0S') {
-            console.log(
-              `[YouTube Live] Found orphaned ready broadcast with 0s duration: ${item.id} ("${item.snippet?.title}"). Deleting from YouTube...`,
+          // Batch-check video durations in a single API call instead of N separate calls
+          const ids = candidates.map((c: any) => c.id).filter(Boolean).slice(0, 50);
+          const durationById = new Map<string, string>();
+          if (ids.length > 0) {
+            const vRes = await fetch(
+              `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${encodeURIComponent(ids.join(','))}`,
+              { headers: ytHeaders(accessToken) },
             );
-            const dRes = await fetch(
-              `https://www.googleapis.com/youtube/v3/liveBroadcasts?id=${encodeURIComponent(item.id)}`,
-              {
-                method: 'DELETE',
-                headers: ytHeaders(accessToken),
-              },
-            );
+            const vData = await vRes.json();
+            for (const v of vData.items || []) {
+              if (v.id) durationById.set(v.id, v.contentDetails?.duration || '');
+            }
+          }
 
-            if (dRes.status === 204 || dRes.status === 200 || dRes.status === 404) {
-              totalDeleted += 1;
-              // Also update Prisma database record if it exists
-              try {
-                await prisma.liveStream.updateMany({
-                  where: {
-                    OR: [
-                      { youtubeBroadcastId: item.id },
-                      { youtubeVideoId: item.id },
-                    ],
-                    status: { in: ['READY', 'CREATED'] },
-                  },
-                  data: {
-                    status: 'EXPIRED',
-                    youtubeUrl: null,
-                    youtubeEmbedUrl: null,
-                  },
-                });
-              } catch (dbErr) {
-                console.warn('[YouTube Live] DB update error during ghost cleanup:', dbErr);
+          for (const item of candidates) {
+            const duration = durationById.get(item.id);
+
+            // P0D or PT0S or empty duration means 0s recorded
+            if (!duration || duration === 'P0D' || duration === 'PT0S') {
+              console.log(
+                `[YouTube Live] Found orphaned ready broadcast with 0s duration: ${item.id} ("${item.snippet?.title}"). Deleting from YouTube...`,
+              );
+              const dRes = await fetch(
+                `https://www.googleapis.com/youtube/v3/liveBroadcasts?id=${encodeURIComponent(item.id)}`,
+                {
+                  method: 'DELETE',
+                  headers: ytHeaders(accessToken),
+                },
+              );
+
+              if (dRes.status === 204 || dRes.status === 200 || dRes.status === 404) {
+                totalDeleted += 1;
+                try {
+                  await prisma.liveStream.updateMany({
+                    where: {
+                      OR: [
+                        { youtubeBroadcastId: item.id },
+                        { youtubeVideoId: item.id },
+                      ],
+                      status: { in: ['READY', 'CREATED'] },
+                    },
+                    data: {
+                      status: 'EXPIRED',
+                      youtubeUrl: null,
+                      youtubeEmbedUrl: null,
+                    },
+                  });
+                } catch (dbErr) {
+                  console.warn('[YouTube Live] DB update error during ghost cleanup:', dbErr);
+                }
               }
             }
           }
+        } catch (chErr) {
+          console.warn(`[YouTube Live] cleanupOrphanedReadyBroadcasts warning on ${channel.label}:`, chErr);
         }
-      } catch (chErr) {
-        console.warn(`[YouTube Live] cleanupOrphanedReadyBroadcasts warning on ${channel.label}:`, chErr);
       }
-    }
 
-    if (totalDeleted > 0) {
-      console.log(`[YouTube Live] Automatically deleted ${totalDeleted} orphaned 0s broadcasts.`);
+      if (totalDeleted > 0) {
+        console.log(`[YouTube Live] Automatically deleted ${totalDeleted} orphaned 0s broadcasts.`);
+      }
+      return totalDeleted;
+    } catch (err) {
+      console.warn('[YouTube Live] cleanupOrphanedReadyBroadcasts error:', err);
+      return 0;
+    } finally {
+      activeCleanupPromise = null;
     }
-    return totalDeleted;
-  } catch (err) {
-    console.warn('[YouTube Live] cleanupOrphanedReadyBroadcasts error:', err);
-    return 0;
-  }
+  })();
+
+  return activeCleanupPromise;
+}
+
+let broadcastQueueTail: Promise<unknown> = Promise.resolve();
+let lastSessionCompletedAt = 0;
+const MIN_SESSION_GAP_MS = 800;
+
+function enqueueBroadcastCreation<T>(fn: () => Promise<T>): Promise<T> {
+  const run = broadcastQueueTail.then(async () => {
+    const elapsed = Date.now() - lastSessionCompletedAt;
+    if (elapsed < MIN_SESSION_GAP_MS) {
+      await new Promise((resolve) => setTimeout(resolve, MIN_SESSION_GAP_MS - elapsed));
+    }
+    try {
+      return await fn();
+    } finally {
+      lastSessionCompletedAt = Date.now();
+    }
+  });
+  broadcastQueueTail = run.catch(() => undefined);
+  return run;
 }
 
 /**
- * Creates a YouTube live broadcast session with automatic silent quota/rate-limit failover across connected channels.
+ * Creates a YouTube live broadcast session with paced queueing and silent failover across connected channels.
  */
 export async function createLiveSession(details: BroadcastDetails): Promise<CreateBroadcastResult> {
-  const channelPool = await getYouTubeChannelPool();
-  if (channelPool.length === 0) {
-    throw new Error(
-      'YouTube is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_REFRESH_TOKEN (or authorize the channel in organizer admin).',
-    );
-  }
+  return enqueueBroadcastCreation(async () => {
+    const channelPool = await getYouTubeChannelPool();
+    if (channelPool.length === 0) {
+      throw new Error(
+        'YouTube is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_REFRESH_TOKEN (or authorize the channel in organizer admin).',
+      );
+    }
 
-  // Fire automated non-blocking background cleanup of any abandoned ready broadcasts older than 5m
-  void cleanupOrphanedReadyBroadcasts(5).catch(() => {});
+    // Throttled background cleanup of abandoned ready broadcasts older than 5m (at most once per 3m)
+    void cleanupOrphanedReadyBroadcasts(5).catch(() => {});
 
   const site = await getWebsiteCmsSite();
   const broadcastCopy = buildBroadcastCopy(details, `${site.shortName} ${site.editionLabel}`);
@@ -530,10 +584,10 @@ export async function createLiveSession(details: BroadcastDetails): Promise<Crea
         `(Quota/Limit: ${isQuotaOrLimit})`,
       );
 
-      // If we hit a rate/broadcast limit, run an immediate emergency sweep of any 0s ghost broadcasts and retry once
+      // If we hit a rate/broadcast limit, run an emergency sweep of any 0s ghost broadcasts and retry once
       if (isQuotaOrLimit) {
         try {
-          const cleaned = await cleanupOrphanedReadyBroadcasts(1);
+          const cleaned = await cleanupOrphanedReadyBroadcasts(1, true);
           if (cleaned > 0) {
             console.log(`[YouTube Live] Emergency cleanup deleted ${cleaned} ghost broadcasts. Retrying session creation...`);
             const session = await createLiveSessionOnChannel(channel, details, broadcastCopy);
@@ -559,6 +613,7 @@ export async function createLiveSession(details: BroadcastDetails): Promise<Crea
   }
 
   throw lastError || new Error('Failed to create YouTube broadcast session across available channels.');
+  });
 }
 
 export type ChannelVideoItem = {

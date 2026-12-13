@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
 import { authorizeBroadcastRequest, broadcastCorsHeaders, broadcastOptions } from '@/lib/mobile-broadcast-auth';
 import { createLiveSession } from '@/lib/youtube-live';
 import { userFromBearer } from '@/lib/mobile-session';
@@ -108,6 +109,45 @@ export async function POST(request: NextRequest) {
         { error: 'Both name and day are required.' },
         { status: 400, headers: broadcastCorsHeaders },
       );
+    }
+
+    const parsedDayNum = parseInt(day.replace(/\D/g, ''), 10);
+    if (user && Number.isFinite(parsedDayNum) && parsedDayNum > 0) {
+      const recentCutoff = new Date(Date.now() - 10 * 60 * 1000);
+      const existingReady = await prisma.liveStream.findFirst({
+        where: {
+          playerId: user.id,
+          dayNumber: parsedDayNum,
+          status: 'READY',
+          createdAt: { gte: recentCutoff },
+          youtubeBroadcastId: { not: null },
+          youtubeStreamId: { not: null },
+          rtmpIngestionUrl: { not: null },
+          streamKey: { not: null },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      if (
+        existingReady?.youtubeBroadcastId &&
+        existingReady.youtubeStreamId &&
+        existingReady.rtmpIngestionUrl &&
+        existingReady.streamKey
+      ) {
+        return NextResponse.json(
+          {
+            broadcastId: existingReady.youtubeBroadcastId,
+            streamId: existingReady.youtubeStreamId,
+            ingestionAddress: existingReady.rtmpIngestionUrl,
+            streamName: existingReady.streamKey,
+            watchUrl:
+              existingReady.youtubeUrl ||
+              `https://www.youtube.com/watch?v=${existingReady.youtubeBroadcastId}`,
+            title: `${name} • ${day}`,
+          },
+          { headers: broadcastCorsHeaders },
+        );
+      }
     }
 
     const session = await createLiveSession({
