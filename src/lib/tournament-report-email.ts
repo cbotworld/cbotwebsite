@@ -10,6 +10,7 @@ import { ImageResponse } from 'next/og';
 import { stageConfigKey } from '@/lib/tournament-stages';
 
 export type ReportEmailTriggerReason =
+  | 'DAILY_BACKUP'
   | 'QUALIFIER_END'
   | 'FINALS_END'
   | 'ORGANIZER_CLEAR'
@@ -21,6 +22,7 @@ export interface SendFinalStandingsEmailOptions {
   dayNumber?: number;
   customJpegBuffer?: Buffer;
   force?: boolean;
+  organizerOnly?: boolean;
 }
 
 /**
@@ -464,6 +466,7 @@ export async function sendFinalStandingsEmail({
   dayNumber,
   customJpegBuffer,
   force,
+  organizerOnly,
 }: SendFinalStandingsEmailOptions): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     // 1. Resolve Edition
@@ -490,12 +493,6 @@ export async function sendFinalStandingsEmail({
         console.log(`[sendFinalStandingsEmail] Duplicate suppressed — already sent for key: ${dedupeKey}`);
         return { success: true, messageId: 'already-sent-deduped' };
       }
-      // Reserve the key immediately to prevent race conditions
-      await prisma.systemSetting.upsert({
-        where: { key: dedupeKey },
-        update: { value: new Date().toISOString() },
-        create: { key: dedupeKey, value: new Date().toISOString() },
-      });
     }
 
     // 2. Fetch public standings payload
@@ -566,6 +563,10 @@ export async function sendFinalStandingsEmail({
     let reasonDescription = '';
 
     switch (triggerReason) {
+      case 'DAILY_BACKUP':
+        subject = `CBOT · Day ${dayNumber ?? ''} Tournament Excel Backup (${editionTitle})`;
+        reasonDescription = `Automated daily backup of Day ${dayNumber ?? ''} standings, player rankings, and scores.`;
+        break;
       case 'QUALIFIER_END':
         subject = `CBOT · End of Qualifier Match Day ${dayNumber ?? ''} Report (${editionTitle})`;
         reasonDescription = `End of Qualifier Match Day ${dayNumber ?? ''} results concluded and recorded.`;
@@ -639,15 +640,17 @@ export async function sendFinalStandingsEmail({
         }
       });
 
-      const teams = await prisma.team.findMany({
-        where: { editionId: targetEditionId },
-        select: { captain: { select: { email: true } } },
-      });
-      teams.forEach((t) => {
-        if (t.captain?.email && t.captain.email.includes('@')) {
-          recipientSet.add(t.captain.email.trim().toLowerCase());
-        }
-      });
+      if (!organizerOnly && triggerReason !== 'DAILY_BACKUP') {
+        const teams = await prisma.team.findMany({
+          where: { editionId: targetEditionId },
+          select: { captain: { select: { email: true } } },
+        });
+        teams.forEach((t) => {
+          if (t.captain?.email && t.captain.email.includes('@')) {
+            recipientSet.add(t.captain.email.trim().toLowerCase());
+          }
+        });
+      }
     } catch (recipErr) {
       console.warn('[sendFinalStandingsEmail] Error querying extra recipients:', recipErr);
     }
@@ -680,6 +683,15 @@ export async function sendFinalStandingsEmail({
       html: htmlBody,
       attachments,
     });
+
+    if (!isManualOrForced) {
+      // Record dedupe key only after email dispatch succeeds so transient failures can retry
+      await prisma.systemSetting.upsert({
+        where: { key: dedupeKey },
+        update: { value: new Date().toISOString() },
+        create: { key: dedupeKey, value: new Date().toISOString() },
+      });
+    }
 
     console.log(`[sendFinalStandingsEmail] Email successfully sent! MessageId: ${info.messageId}`);
     return { success: true, messageId: info.messageId };

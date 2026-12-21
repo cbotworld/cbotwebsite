@@ -866,6 +866,14 @@ export async function dispatchNotifications(
             triggerReason: isFinalsDay ? 'FINALS_END' : 'QUALIFIER_END',
             dayNumber,
           });
+        } else {
+          console.log(`[NotificationScheduler] Day ${dayNumber} results concluded. Dispatching daily Excel backup email to organizer/cbotworld@gmail.com...`);
+          await sendFinalStandingsEmail({
+            editionId: activeEdition.id,
+            triggerReason: 'DAILY_BACKUP',
+            dayNumber,
+            organizerOnly: true,
+          });
         }
       }
     } catch (emailErr) {
