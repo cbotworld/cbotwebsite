@@ -54,7 +54,10 @@ export async function GET(request: Request) {
         : process.env.GOOGLE_CLIENT_ID;
   const clientId = dbClientId?.value || envClientId || process.env.GOOGLE_CLIENT_ID || defaultClientId;
 
-  const redirectUri = process.env.GOOGLE_REDIRECT_URI || 'https://www.cbotworld.com/api/auth/youtube/callback';
+  const requestOrigin = new URL(request.url).origin;
+  const redirectUri = requestOrigin.includes('localhost') || requestOrigin.includes('cbotworld.com')
+    ? `${requestOrigin}/api/auth/youtube/callback`
+    : (process.env.GOOGLE_REDIRECT_URI || 'https://www.cbotworld.com/api/auth/youtube/callback');
 
   const scopes = [
     'https://www.googleapis.com/auth/youtube.force-ssl',
