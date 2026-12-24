@@ -167,7 +167,22 @@ export function resolveTop4Podium(
           : undefined;
 
     if (!fourthRef) {
-      // Fallback 1: any other concluded knockout match loser not already placed
+      // Fallback 1a: loser of another Eliminator match (between RR 3rd & 4th) not already placed
+      const otherElim = allKnockoutMatches.find((km) => {
+        const lbl = (km.label || '').toUpperCase();
+        if (!lbl.includes('ELIMINATOR') && !lbl.includes('ELIM')) return false;
+        const loser = getLoser(km);
+        return Boolean(loser && !usedTeamIds.has(loser.id));
+      });
+      if (otherElim) {
+        const loser = getLoser(otherElim)!;
+        fourthRef = loser;
+        fourthDetail = `${otherElim.label || 'Eliminator'} Loser (${otherElim.team1EventPts ?? 0}–${otherElim.team2EventPts ?? 0} pts)`;
+      }
+    }
+
+    if (!fourthRef) {
+      // Fallback 1b: any other concluded knockout match loser not already placed
       for (const km of allKnockoutMatches) {
         const loser = getLoser(km);
         if (loser && !usedTeamIds.has(loser.id)) {
