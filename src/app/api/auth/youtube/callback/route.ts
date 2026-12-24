@@ -2,13 +2,46 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import crypto from 'crypto';
 
 export const revalidate = 0;
 
+function verifySignedState(state: string): { userId: string; channel: string } | null {
+  const parts = state.split(':');
+  if (parts.length !== 4) return null;
+  const [userId, channel, ts, sig] = parts;
+  const tsNum = Number(ts);
+  if (!userId || !Number.isFinite(tsNum) || Date.now() - tsNum > 15 * 60 * 1000) {
+    return null;
+  }
+  const secret = process.env.NEXTAUTH_SECRET || 'cbot-youtube-oauth-state-secret';
+  const expected = crypto.createHmac('sha256', secret).update(`${userId}:${channel}:${ts}`).digest('hex').slice(0, 24);
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return null;
+  }
+  return { userId, channel };
+}
+
 export async function GET(request: Request) {
-  // 1. Strict Server Session & Admin Authorization Check
+  const { searchParams } = new URL(request.url);
+  const state = searchParams.get('state') || '';
+
+  // 1. Verify Admin Session OR valid HMAC-signed OAuth state minted by /authorize
   const session = await getServerSession(authOptions);
-  if (!session || !session.user) {
+  let userRole = (session?.user as any)?.role as string | undefined;
+
+  if (!session?.user) {
+    const verified = verifySignedState(state);
+    if (verified?.userId) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: verified.userId },
+        select: { role: true },
+      });
+      userRole = dbUser?.role;
+    }
+  }
+
+  if (!userRole) {
     return new NextResponse(`
       <!DOCTYPE html>
       <html>
@@ -22,7 +55,6 @@ export async function GET(request: Request) {
     `, { status: 401, headers: { 'Content-Type': 'text/html' } });
   }
 
-  const userRole = (session.user as any).role;
   if (userRole !== 'ORGANIZER' && userRole !== 'SUPER_ADMIN') {
     return new NextResponse(`
       <!DOCTYPE html>
@@ -36,8 +68,6 @@ export async function GET(request: Request) {
       </html>
     `, { status: 403, headers: { 'Content-Type': 'text/html' } });
   }
-
-  const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const error = searchParams.get('error');
 
@@ -69,7 +99,6 @@ export async function GET(request: Request) {
     `, { status: 400, headers: { 'Content-Type': 'text/html' } });
   }
 
-  const state = searchParams.get('state') || '';
   const stateSlot = state.includes(':') ? state.split(':')[1] : '1';
   const channelNum = stateSlot === '3' ? 3 : stateSlot === '2' ? 2 : 1;
   const channelLabel =

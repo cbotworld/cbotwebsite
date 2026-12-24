@@ -2,8 +2,17 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import crypto from 'crypto';
 
 export const revalidate = 0;
+
+function signOAuthState(userId: string, channel: string): string {
+  const ts = Date.now().toString();
+  const secret = process.env.NEXTAUTH_SECRET || 'cbot-youtube-oauth-state-secret';
+  const payload = `${userId}:${channel}:${ts}`;
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex').slice(0, 24);
+  return `${payload}:${sig}`;
+}
 
 export async function GET(request: Request) {
   // 1. Strict Server Authentication & Role Authorization Check
@@ -72,9 +81,9 @@ export async function GET(request: Request) {
   authUrl.searchParams.set('scope', scopes);
   authUrl.searchParams.set('access_type', 'offline');
   authUrl.searchParams.set('prompt', 'consent');
-  // State parameter to bind session user ID and target channel index
+  // State parameter to bind session user ID and target channel index with HMAC signature
   const userId = (session.user as any).id || 'organizer';
-  authUrl.searchParams.set('state', `${userId}:${channel}`);
+  authUrl.searchParams.set('state', signOAuthState(userId, channel));
 
   return NextResponse.redirect(authUrl.toString());
 }
