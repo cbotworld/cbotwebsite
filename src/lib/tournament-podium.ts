@@ -121,8 +121,10 @@ export function resolveTop4Podium(
     };
   };
 
-  // If playoffs have finished, construct Top 4 from playoff results
+  // If playoffs have finished, construct Top 4 from playoff results (never duplicating a team across places)
   if (finalWinner || finalLoser || q2Loser || elimLoser || thirdPlaceWinner) {
+    const usedTeamIds = new Set<string>();
+
     const champion = buildTeam(
       1,
       finalWinner,
@@ -130,17 +132,21 @@ export function resolveTop4Podium(
       'gold',
       finalMatch ? `Grand Final Winner (${finalMatch.team1EventPts ?? 0}–${finalMatch.team2EventPts ?? 0} pts)` : 'Grand Final Winner',
     );
+    if (champion) usedTeamIds.add(champion.teamId);
 
+    const runnerUpRef = finalLoser && !usedTeamIds.has(finalLoser.id) ? finalLoser : null;
     const runnerUp = buildTeam(
       2,
-      finalLoser,
+      runnerUpRef,
       'Runner-Up (2nd Place)',
       'silver',
       finalMatch ? `Grand Finalist (${finalMatch.team1EventPts ?? 0}–${finalMatch.team2EventPts ?? 0} pts)` : 'Grand Final Finalist',
     );
+    if (runnerUp) usedTeamIds.add(runnerUp.teamId);
 
     // 3rd place: Qualifier 2 Loser OR 3rd Place Match Winner
-    const thirdRef = q2Loser || thirdPlaceWinner;
+    const rawThirdRef = q2Loser || thirdPlaceWinner;
+    const thirdRef = rawThirdRef && !usedTeamIds.has(rawThirdRef.id) ? rawThirdRef : null;
     const thirdPlace = buildTeam(
       3,
       thirdRef,
@@ -148,16 +154,48 @@ export function resolveTop4Podium(
       'bronze',
       q2Match && q2Loser ? `Qualifier 2 Loser (${q2Match.team1EventPts ?? 0}–${q2Match.team2EventPts ?? 0} pts)` : thirdPlaceMatch ? '3rd Place Playoff Winner' : undefined,
     );
+    if (thirdPlace) usedTeamIds.add(thirdPlace.teamId);
 
-    // 4th place: Eliminator Loser OR 3rd Place Match Loser
-    const fourthRef = elimLoser || thirdPlaceLoser;
-    const fourthPlace = buildTeam(
-      4,
-      fourthRef,
-      '4th Place',
-      'neutral',
-      eliminatorMatch && elimLoser ? `Eliminator Loser (${eliminatorMatch.team1EventPts ?? 0}–${eliminatorMatch.team2EventPts ?? 0} pts)` : thirdPlaceMatch ? '3rd Place Playoff Loser' : undefined,
-    );
+    // 4th place: Eliminator Loser OR 3rd Place Match Loser, with fallback to next unused playoff/RR team
+    const rawFourthRef = elimLoser || thirdPlaceLoser;
+    let fourthRef = rawFourthRef && !usedTeamIds.has(rawFourthRef.id) ? rawFourthRef : null;
+    let fourthDetail =
+      eliminatorMatch && elimLoser
+        ? `Eliminator Loser (${eliminatorMatch.team1EventPts ?? 0}–${eliminatorMatch.team2EventPts ?? 0} pts)`
+        : thirdPlaceMatch
+          ? '3rd Place Playoff Loser'
+          : undefined;
+
+    if (!fourthRef) {
+      // Fallback 1: any other concluded knockout match loser not already placed
+      for (const km of allKnockoutMatches) {
+        const loser = getLoser(km);
+        if (loser && !usedTeamIds.has(loser.id)) {
+          fourthRef = loser;
+          fourthDetail = `${km.label || 'Playoff'} Loser (${km.team1EventPts ?? 0}–${km.team2EventPts ?? 0} pts)`;
+          break;
+        }
+      }
+    }
+
+    if (!fourthRef) {
+      // Fallback 2: highest-ranked Round Robin team not already placed
+      const rrBlockFallback = blocks.find((b) => b.kind === 'LEAGUE' || b.kind === 'ROUND_ROBIN') || blocks[0];
+      const rrRowsFallback: StageStandingRow[] = [];
+      rrBlockFallback?.groups?.forEach((g) => {
+        if (g.rows && Array.isArray(g.rows)) rrRowsFallback.push(...g.rows);
+      });
+      const nextRR = [...rrRowsFallback]
+        .sort((a, b) => (a.rank || 0) - (b.rank || 0))
+        .find((r) => r.teamId && !usedTeamIds.has(r.teamId));
+      if (nextRR) {
+        fourthRef = { id: nextRR.teamId, name: nextRR.teamName };
+        fourthDetail = `4th Place (${nextRR.total} pts · ${nextRR.matchesWon}W-${nextRR.matchesLost}L)`;
+      }
+    }
+
+    const fourthPlace = buildTeam(4, fourthRef, '4th Place', 'neutral', fourthDetail);
+    if (fourthPlace) usedTeamIds.add(fourthPlace.teamId);
 
     const allPlacements = [champion, runnerUp, thirdPlace, fourthPlace].filter(Boolean) as PodiumTeam[];
 

@@ -841,23 +841,18 @@ export async function dispatchNotifications(
       if (stageSetting?.value) {
         const config = JSON.parse(stageSetting.value);
         const stages: any[] = config.stages || [];
-        const qualStage = stages.find((s) => s.kind === 'QUALIFIER');
-        const finalsStage = stages.find((s) => s.kind === 'FINALS');
+        const matchesStageDay = (s: any) => {
+          const start = s?.startDay || 0;
+          const end = start + (s?.durationDays || 1) - 1;
+          const inRange = start > 0 && dayNumber >= start && dayNumber <= end;
+          const inPairings = Array.isArray(s?.matchPairings)
+            ? s.matchPairings.some((p: any) => Number(p?.dayNumber) === dayNumber)
+            : false;
+          return inRange || inPairings;
+        };
 
-        let isQualDay = false;
-        let isFinalsDay = false;
-
-        if (qualStage) {
-          const start = qualStage.startDay || 0;
-          const end = start + (qualStage.durationDays || 1) - 1;
-          if (dayNumber >= start && dayNumber <= end) isQualDay = true;
-        }
-
-        if (finalsStage) {
-          const start = finalsStage.startDay || 0;
-          const end = start + (finalsStage.durationDays || 1) - 1;
-          if (dayNumber >= start && dayNumber <= end) isFinalsDay = true;
-        }
+        const isQualDay = stages.some((s) => s?.kind === 'QUALIFIER' && matchesStageDay(s));
+        const isFinalsDay = stages.some((s) => s?.kind === 'FINALS' && matchesStageDay(s));
 
         if (isQualDay || isFinalsDay) {
           console.log(`[NotificationScheduler] Day ${dayNumber} is a ${isFinalsDay ? 'Finals' : 'Qualifier'} match day. Dispatching automated report email to cbotworld@gmail.com...`);
