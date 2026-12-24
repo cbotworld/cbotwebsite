@@ -70,21 +70,47 @@ export async function GET(request: Request) {
   }
 
   const state = searchParams.get('state') || '';
-  const channelNum = state.includes(':') ? (state.split(':')[1] === '2' ? 2 : 1) : 1;
-  const channelLabel = channelNum === 2 ? 'Channel 2 (Backup/Failover)' : 'Channel 1 (Primary)';
+  const stateSlot = state.includes(':') ? state.split(':')[1] : '1';
+  const channelNum = stateSlot === '3' ? 3 : stateSlot === '2' ? 2 : 1;
+  const channelLabel =
+    channelNum === 3
+      ? 'Channel 3 (Overflow)'
+      : channelNum === 2
+        ? 'Channel 2 (Backup/Failover)'
+        : 'Channel 1 (Primary)';
 
   const defaultClientId = '857312173626-97fujm4mo4srp18mlvasmbfvfrfma2ap.apps.googleusercontent.com';
   const defaultClientSecret = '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';
 
+  const dbCreds = await prisma.systemSetting.findMany({
+    where: { key: { in: [`youtube_client_id_${channelNum}`, `youtube_client_secret_${channelNum}`] } },
+  });
+  const dbCredMap = new Map(dbCreds.map((s) => [s.key, s.value]));
+
+  const envClientId =
+    channelNum === 3
+      ? process.env.GOOGLE_CLIENT_ID_3
+      : channelNum === 2
+        ? process.env.GOOGLE_CLIENT_ID_2
+        : process.env.GOOGLE_CLIENT_ID;
+  const envClientSecret =
+    channelNum === 3
+      ? process.env.GOOGLE_CLIENT_SECRET_3
+      : channelNum === 2
+        ? process.env.GOOGLE_CLIENT_SECRET_2
+        : process.env.GOOGLE_CLIENT_SECRET;
+
   const clientId =
-    channelNum === 2
-      ? process.env.GOOGLE_CLIENT_ID_2 || process.env.GOOGLE_CLIENT_ID || defaultClientId
-      : process.env.GOOGLE_CLIENT_ID || defaultClientId;
+    dbCredMap.get(`youtube_client_id_${channelNum}`) ||
+    envClientId ||
+    process.env.GOOGLE_CLIENT_ID ||
+    defaultClientId;
 
   const clientSecret =
-    channelNum === 2
-      ? process.env.GOOGLE_CLIENT_SECRET_2 || process.env.GOOGLE_CLIENT_SECRET || defaultClientSecret
-      : process.env.GOOGLE_CLIENT_SECRET || defaultClientSecret;
+    dbCredMap.get(`youtube_client_secret_${channelNum}`) ||
+    envClientSecret ||
+    process.env.GOOGLE_CLIENT_SECRET ||
+    defaultClientSecret;
 
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || 'https://www.cbotworld.com/api/auth/youtube/callback';
 
@@ -142,9 +168,9 @@ export async function GET(request: Request) {
     }
 
     // 2. STORE REFRESH TOKEN DIRECTLY IN DATABASE SERVER-SIDE
-    const tokenKey = channelNum === 2 ? 'youtube_refresh_token_2' : 'youtube_refresh_token';
-    const titleKey = channelNum === 2 ? 'youtube_channel_2_title' : 'youtube_channel_1_title';
-    const idKey = channelNum === 2 ? 'youtube_channel_2_id' : 'youtube_channel_1_id';
+    const tokenKey = channelNum === 1 ? 'youtube_refresh_token' : `youtube_refresh_token_${channelNum}`;
+    const titleKey = `youtube_channel_${channelNum}_title`;
+    const idKey = `youtube_channel_${channelNum}_id`;
 
     if (refreshToken) {
       await prisma.systemSetting.upsert({

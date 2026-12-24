@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
 
 export const revalidate = 0;
 
@@ -38,13 +39,20 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const channel = searchParams.get('channel') === '2' ? '2' : '1';
+  const rawChannel = searchParams.get('channel');
+  const channel = rawChannel === '3' ? '3' : rawChannel === '2' ? '2' : '1';
 
   const defaultClientId = '857312173626-97fujm4mo4srp18mlvasmbfvfrfma2ap.apps.googleusercontent.com';
-  const clientId =
-    channel === '2'
-      ? process.env.GOOGLE_CLIENT_ID_2 || process.env.GOOGLE_CLIENT_ID || defaultClientId
-      : process.env.GOOGLE_CLIENT_ID || defaultClientId;
+  const dbClientId = await prisma.systemSetting.findUnique({
+    where: { key: `youtube_client_id_${channel}` },
+  });
+  const envClientId =
+    channel === '3'
+      ? process.env.GOOGLE_CLIENT_ID_3
+      : channel === '2'
+        ? process.env.GOOGLE_CLIENT_ID_2
+        : process.env.GOOGLE_CLIENT_ID;
+  const clientId = dbClientId?.value || envClientId || process.env.GOOGLE_CLIENT_ID || defaultClientId;
 
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || 'https://www.cbotworld.com/api/auth/youtube/callback';
 

@@ -16,6 +16,7 @@ import {
   getYouTubeChannelsStatusAction,
   testYouTubeChannelConnectionAction,
   setYouTubeActiveModeAction,
+  saveYouTubeChannelOAuthAction,
   disconnectYouTubeChannelAction,
 } from '@/lib/actions/youtubeChannelActions';
 import { Badge } from '@/components/ui/badge';
@@ -58,11 +59,12 @@ export default function AdminPortalPage({
   // YouTube Multi-Channel Management
   const [ytChannelStatus, setYtChannelStatus] = React.useState<any>(null);
   const [ytLoading, setYtLoading] = React.useState(false);
-  const [ytTestingCh1, setYtTestingCh1] = React.useState(false);
-  const [ytTestingCh2, setYtTestingCh2] = React.useState(false);
-  const [ytTestResult1, setYtTestResult1] = React.useState<{ success: boolean; message: string } | null>(null);
-  const [ytTestResult2, setYtTestResult2] = React.useState<{ success: boolean; message: string } | null>(null);
+  const [ytTestingCh, setYtTestingCh] = React.useState<Record<number, boolean>>({});
+  const [ytTestResult, setYtTestResult] = React.useState<Record<number, { success: boolean; message: string } | null>>({});
   const [ytModeSaving, setYtModeSaving] = React.useState(false);
+  const [ytOAuthOpen, setYtOAuthOpen] = React.useState<Record<number, boolean>>({});
+  const [ytOAuthInputs, setYtOAuthInputs] = React.useState<Record<number, { clientId: string; clientSecret: string }>>({});
+  const [ytOAuthSaving, setYtOAuthSaving] = React.useState<Record<number, boolean>>({});
 
   const loadYtStatus = React.useCallback(async () => {
     setYtLoading(true);
@@ -87,14 +89,9 @@ export default function AdminPortalPage({
     }
   }, [activeTab, loadYtStatus]);
 
-  const handleTestChannel = async (channelIndex: 1 | 2) => {
-    if (channelIndex === 1) {
-      setYtTestingCh1(true);
-      setYtTestResult1(null);
-    } else {
-      setYtTestingCh2(true);
-      setYtTestResult2(null);
-    }
+  const handleTestChannel = async (channelIndex: 1 | 2 | 3) => {
+    setYtTestingCh((prev) => ({ ...prev, [channelIndex]: true }));
+    setYtTestResult((prev) => ({ ...prev, [channelIndex]: null }));
 
     try {
       const res = await testYouTubeChannelConnectionAction(channelIndex);
@@ -108,21 +105,19 @@ export default function AdminPortalPage({
             message: res.error || 'Connection test failed',
           };
 
-      if (channelIndex === 1) setYtTestResult1(result);
-      else setYtTestResult2(result);
-
+      setYtTestResult((prev) => ({ ...prev, [channelIndex]: result }));
       if (res.success) loadYtStatus();
     } catch (err: any) {
-      const result = { success: false, message: err?.message || 'Error executing test' };
-      if (channelIndex === 1) setYtTestResult1(result);
-      else setYtTestResult2(result);
+      setYtTestResult((prev) => ({
+        ...prev,
+        [channelIndex]: { success: false, message: err?.message || 'Error executing test' },
+      }));
     } finally {
-      if (channelIndex === 1) setYtTestingCh1(false);
-      else setYtTestingCh2(false);
+      setYtTestingCh((prev) => ({ ...prev, [channelIndex]: false }));
     }
   };
 
-  const handleChangeYtMode = async (newMode: 'AUTO_FAILOVER' | 'CHANNEL_1_ONLY' | 'CHANNEL_2_ONLY') => {
+  const handleChangeYtMode = async (newMode: 'AUTO_FAILOVER' | 'CHANNEL_1_ONLY' | 'CHANNEL_2_ONLY' | 'CHANNEL_3_ONLY') => {
     setYtModeSaving(true);
     try {
       await setYouTubeActiveModeAction(newMode);
@@ -132,12 +127,39 @@ export default function AdminPortalPage({
     }
   };
 
-  const handleDisconnectChannel = async (channelIndex: 1 | 2) => {
+  const handleSaveChannelOAuth = async (channelIndex: 1 | 2 | 3) => {
+    const vals = ytOAuthInputs[channelIndex] || { clientId: '', clientSecret: '' };
+    setYtOAuthSaving((prev) => ({ ...prev, [channelIndex]: true }));
+    try {
+      const res = await saveYouTubeChannelOAuthAction(channelIndex, vals.clientId, vals.clientSecret);
+      if (res.success) {
+        setYtTestResult((prev) => ({
+          ...prev,
+          [channelIndex]: {
+            success: true,
+            message: vals.clientId.trim()
+              ? `Saved custom OAuth credentials for Channel ${channelIndex}. Now click Connect / Re-Authorize Google.`
+              : `Cleared custom OAuth credentials for Channel ${channelIndex} (using default app).`,
+          },
+        }));
+        setYtOAuthOpen((prev) => ({ ...prev, [channelIndex]: false }));
+        await loadYtStatus();
+      } else {
+        setYtTestResult((prev) => ({
+          ...prev,
+          [channelIndex]: { success: false, message: res.error || 'Failed to save OAuth credentials' },
+        }));
+      }
+    } finally {
+      setYtOAuthSaving((prev) => ({ ...prev, [channelIndex]: false }));
+    }
+  };
+
+  const handleDisconnectChannel = async (channelIndex: 1 | 2 | 3) => {
     if (!confirm(`Are you sure you want to disconnect Channel ${channelIndex}?`)) return;
     try {
       await disconnectYouTubeChannelAction(channelIndex);
-      if (channelIndex === 1) setYtTestResult1(null);
-      else setYtTestResult2(null);
+      setYtTestResult((prev) => ({ ...prev, [channelIndex]: null }));
       await loadYtStatus();
     } catch (e) {
       console.error(e);
@@ -638,7 +660,7 @@ export default function AdminPortalPage({
                         YouTube Live Multi-Channel & Quota Manager
                       </CardTitle>
                       <CardDescription className="text-xs">
-                        Dual-channel pool with automatic quota & broadcast limit failover for 24/7 uninterrupted match streaming.
+                        3-channel pool with automatic quota & broadcast limit failover for 24/7 uninterrupted match streaming.
                       </CardDescription>
                     </div>
                   </div>
@@ -656,6 +678,7 @@ export default function AdminPortalPage({
                     <option value="AUTO_FAILOVER">⚡ Auto Failover (Recommended)</option>
                     <option value="CHANNEL_1_ONLY">1️⃣ Channel 1 Only</option>
                     <option value="CHANNEL_2_ONLY">2️⃣ Channel 2 Only</option>
+                    <option value="CHANNEL_3_ONLY">3️⃣ Channel 3 Only</option>
                   </select>
                 </div>
               </div>
@@ -665,180 +688,174 @@ export default function AdminPortalPage({
               <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-3.5 text-xs text-blue-300 flex items-start gap-2.5">
                 <Sparkles className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
                 <div>
-                  <strong>Seamless Player Experience:</strong> When daily quota or broadcast limits are reached on Channel 1, mobile Go-Live automatically switches to Channel 2. Both channels' match videos & replays appear unified in the mobile app.
+                  <strong>Seamless Player Experience:</strong> When daily quota or broadcast limits are reached on Channel 1, mobile Go-Live automatically fails over to Channel 2 and then Channel 3. All channels' match videos & replays appear unified in the mobile app.
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Channel 1 (Primary) */}
-                <div className="border border-border rounded-2xl p-5 bg-background/50 space-y-4 relative">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-foreground">Channel 1 (Primary)</span>
-                      {ytChannelStatus?.channel1?.connected ? (
-                        <Badge variant="success" className="text-[10px] uppercase font-mono">Connected</Badge>
-                      ) : (
-                        <Badge variant="destructive" className="text-[10px] uppercase font-mono">Not Linked</Badge>
-                      )}
-                    </div>
-                    <span className="text-[11px] font-mono text-muted-foreground">Default Pool #1</span>
-                  </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                {([
+                  { index: 1 as const, label: 'Channel 1 (Primary)', poolLabel: 'Default Pool #1', key: 'channel1' },
+                  { index: 2 as const, label: 'Channel 2 (Backup)', poolLabel: 'Failover Pool #2', key: 'channel2' },
+                  { index: 3 as const, label: 'Channel 3 (Overflow)', poolLabel: 'Failover Pool #3', key: 'channel3' },
+                ]).map((ch) => {
+                  const statusObj = ytChannelStatus?.[ch.key];
+                  const isConnected = Boolean(statusObj?.connected);
+                  const isTesting = Boolean(ytTestingCh[ch.index]);
+                  const testResult = ytTestResult[ch.index];
+                  const oauthOpen = Boolean(ytOAuthOpen[ch.index]);
+                  const oauthInput = ytOAuthInputs[ch.index] || {
+                    clientId: statusObj?.customClientId || '',
+                    clientSecret: '',
+                  };
+                  const oauthSaving = Boolean(ytOAuthSaving[ch.index]);
 
-                  <div className="bg-card/70 border border-border/80 rounded-xl p-3.5 space-y-1.5 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Channel Title:</span>
-                      <span className="font-semibold text-foreground truncate max-w-[220px]">
-                        {ytChannelStatus?.channel1?.title || 'Not Linked'}
-                      </span>
-                    </div>
-                    {ytChannelStatus?.channel1?.channelId && (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Channel ID:</span>
-                        <span className="font-mono text-[11px] text-muted-foreground truncate max-w-[220px]">
-                          {ytChannelStatus.channel1.channelId}
-                        </span>
+                  return (
+                    <div key={ch.index} className="border border-border rounded-2xl p-5 bg-background/50 space-y-4 relative">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-sm text-foreground">{ch.label}</span>
+                          {isConnected ? (
+                            <Badge variant="success" className="text-[10px] uppercase font-mono">Connected</Badge>
+                          ) : (
+                            <Badge variant={ch.index === 1 ? 'destructive' : 'secondary'} className="text-[10px] uppercase font-mono">
+                              Not Linked
+                            </Badge>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-mono text-muted-foreground shrink-0">{ch.poolLabel}</span>
                       </div>
-                    )}
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Credential Source:</span>
-                      <span className="font-mono text-[11px] text-amber-400">
-                        {ytChannelStatus?.channel1?.source || 'NONE'}
-                      </span>
-                    </div>
-                  </div>
 
-                  {ytTestResult1 && (
-                    <div
-                      className={`text-xs p-3 rounded-xl border ${
-                        ytTestResult1.success
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                          : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                      }`}
-                    >
-                      {ytTestResult1.success ? '✅ ' : '❌ '}
-                      {ytTestResult1.message}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <a href="/api/auth/youtube/authorize?channel=1" className="flex-1 min-w-[140px]">
-                      <Button
-                        size="sm"
-                        className="w-full text-xs font-bold bg-amber-500 hover:bg-amber-600 text-black shadow"
-                      >
-                        <Zap className="h-3.5 w-3.5 mr-1.5" />
-                        {ytChannelStatus?.channel1?.connected ? 'Re-Authorize Google' : 'Connect Channel 1'}
-                      </Button>
-                    </a>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={ytTestingCh1 || !ytChannelStatus?.channel1?.connected}
-                      onClick={() => handleTestChannel(1)}
-                      className="text-xs font-semibold"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${ytTestingCh1 ? 'animate-spin' : ''}`} />
-                      {ytTestingCh1 ? 'Testing...' : 'Test Connection'}
-                    </Button>
-
-                    {ytChannelStatus?.channel1?.connected && ytChannelStatus?.channel1?.source === 'DATABASE' && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDisconnectChannel(1)}
-                        className="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
-                      >
-                        Disconnect
-                      </Button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Channel 2 (Backup/Failover) */}
-                <div className="border border-border rounded-2xl p-5 bg-background/50 space-y-4 relative">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-foreground">Channel 2 (Backup / Failover)</span>
-                      {ytChannelStatus?.channel2?.connected ? (
-                        <Badge variant="success" className="text-[10px] uppercase font-mono">Connected</Badge>
-                      ) : (
-                        <Badge variant="secondary" className="text-[10px] uppercase font-mono">Not Linked</Badge>
-                      )}
-                    </div>
-                    <span className="text-[11px] font-mono text-muted-foreground">Failover Pool #2</span>
-                  </div>
-
-                  <div className="bg-card/70 border border-border/80 rounded-xl p-3.5 space-y-1.5 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Channel Title:</span>
-                      <span className="font-semibold text-foreground truncate max-w-[220px]">
-                        {ytChannelStatus?.channel2?.title || 'Not Linked'}
-                      </span>
-                    </div>
-                    {ytChannelStatus?.channel2?.channelId && (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Channel ID:</span>
-                        <span className="font-mono text-[11px] text-muted-foreground truncate max-w-[220px]">
-                          {ytChannelStatus.channel2.channelId}
-                        </span>
+                      <div className="bg-card/70 border border-border/80 rounded-xl p-3.5 space-y-1.5 text-xs">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">Channel Title:</span>
+                          <span className="font-semibold text-foreground truncate max-w-[180px]">
+                            {statusObj?.title || 'Not Linked'}
+                          </span>
+                        </div>
+                        {statusObj?.channelId && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-muted-foreground">Channel ID:</span>
+                            <span className="font-mono text-[11px] text-muted-foreground truncate max-w-[180px]">
+                              {statusObj.channelId}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">Credential Source:</span>
+                          <span className="font-mono text-[11px] text-amber-400">
+                            {statusObj?.source || 'NONE'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">OAuth App:</span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {statusObj?.customClientId ? 'Custom Project' : 'Default App'}
+                          </span>
+                        </div>
                       </div>
-                    )}
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Credential Source:</span>
-                      <span className="font-mono text-[11px] text-amber-400">
-                        {ytChannelStatus?.channel2?.source || 'NONE'}
-                      </span>
+
+                      {testResult && (
+                        <div
+                          className={`text-xs p-3 rounded-xl border ${
+                            testResult.success
+                              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                              : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                          }`}
+                        >
+                          {testResult.success ? '✅ ' : '❌ '}
+                          {testResult.message}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <a href={`/api/auth/youtube/authorize?channel=${ch.index}`} className="flex-1 min-w-[140px]">
+                          <Button
+                            size="sm"
+                            className="w-full text-xs font-bold bg-amber-500 hover:bg-amber-600 text-black shadow"
+                          >
+                            <Zap className="h-3.5 w-3.5 mr-1.5" />
+                            {isConnected ? 'Re-Authorize Google' : `Connect Channel ${ch.index}`}
+                          </Button>
+                        </a>
+
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isTesting || !isConnected}
+                          onClick={() => handleTestChannel(ch.index)}
+                          className="text-xs font-semibold"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isTesting ? 'animate-spin' : ''}`} />
+                          {isTesting ? 'Testing...' : 'Test'}
+                        </Button>
+
+                        {isConnected && statusObj?.source === 'DATABASE' && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDisconnectChannel(ch.index)}
+                            className="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
+                          >
+                            Disconnect
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="pt-1 border-t border-border/50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setYtOAuthInputs((prev) => ({
+                              ...prev,
+                              [ch.index]: prev[ch.index] || { clientId: statusObj?.customClientId || '', clientSecret: '' },
+                            }));
+                            setYtOAuthOpen((prev) => ({ ...prev, [ch.index]: !prev[ch.index] }));
+                          }}
+                          className="text-[11px] font-semibold text-muted-foreground hover:text-amber-400 transition-colors cursor-pointer"
+                        >
+                          {oauthOpen ? '▾ Hide Custom OAuth Project' : '▸ Use Custom Google Cloud OAuth App (Optional)'}
+                        </button>
+
+                        {oauthOpen && (
+                          <div className="mt-2.5 space-y-2 bg-card/60 border border-border rounded-xl p-3">
+                            <Input
+                              value={oauthInput.clientId}
+                              onChange={(e) =>
+                                setYtOAuthInputs((prev) => ({
+                                  ...prev,
+                                  [ch.index]: { ...oauthInput, clientId: e.target.value },
+                                }))
+                              }
+                              placeholder="Google OAuth Client ID"
+                              className="h-8 text-xs font-mono"
+                            />
+                            <Input
+                              type="password"
+                              value={oauthInput.clientSecret}
+                              onChange={(e) =>
+                                setYtOAuthInputs((prev) => ({
+                                  ...prev,
+                                  [ch.index]: { ...oauthInput, clientSecret: e.target.value },
+                                }))
+                              }
+                              placeholder="Google OAuth Client Secret"
+                              className="h-8 text-xs font-mono"
+                            />
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={oauthSaving}
+                              onClick={() => handleSaveChannelOAuth(ch.index)}
+                              className="w-full h-7 text-xs font-bold"
+                            >
+                              {oauthSaving ? 'Saving...' : 'Save OAuth Credentials'}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-
-                  {ytTestResult2 && (
-                    <div
-                      className={`text-xs p-3 rounded-xl border ${
-                        ytTestResult2.success
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                          : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                      }`}
-                    >
-                      {ytTestResult2.success ? '✅ ' : '❌ '}
-                      {ytTestResult2.message}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <a href="/api/auth/youtube/authorize?channel=2" className="flex-1 min-w-[140px]">
-                      <Button
-                        size="sm"
-                        className="w-full text-xs font-bold bg-amber-500 hover:bg-amber-600 text-black shadow"
-                      >
-                        <Zap className="h-3.5 w-3.5 mr-1.5" />
-                        {ytChannelStatus?.channel2?.connected ? 'Re-Authorize Google' : 'Connect Channel 2'}
-                      </Button>
-                    </a>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={ytTestingCh2 || !ytChannelStatus?.channel2?.connected}
-                      onClick={() => handleTestChannel(2)}
-                      className="text-xs font-semibold"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${ytTestingCh2 ? 'animate-spin' : ''}`} />
-                      {ytTestingCh2 ? 'Testing...' : 'Test Connection'}
-                    </Button>
-
-                    {ytChannelStatus?.channel2?.connected && ytChannelStatus?.channel2?.source === 'DATABASE' && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDisconnectChannel(2)}
-                        className="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
-                      >
-                        Disconnect
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                  );
+                })}
               </div>
             </CardContent>
           </Card>

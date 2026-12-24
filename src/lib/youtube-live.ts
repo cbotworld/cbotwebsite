@@ -95,50 +95,116 @@ export async function getAllConfiguredYouTubeChannels(): Promise<YouTubeChannelC
           'youtube_channel_1_id',
           'youtube_client_id_1',
           'youtube_client_secret_1',
+          'youtube_refresh_token_2',
+          'youtube_channel_2_title',
+          'youtube_channel_2_id',
+          'youtube_client_id_2',
+          'youtube_client_secret_2',
+          'youtube_refresh_token_3',
+          'youtube_channel_3_title',
+          'youtube_channel_3_id',
+          'youtube_client_id_3',
+          'youtube_client_secret_3',
         ],
       },
     },
   });
   const settingsMap = new Map(settings.map((s) => [s.key, s.value]));
 
-  // Channel 1 (Primary official channel)
-  const ch1RefreshToken =
-    settingsMap.get('youtube_refresh_token') ||
-    process.env.YOUTUBE_REFRESH_TOKEN ||
-    process.env.GOOGLE_REFRESH_TOKEN ||
-    '';
-  const ch1ClientId =
-    settingsMap.get('youtube_client_id_1') ||
-    process.env.GOOGLE_CLIENT_ID ||
-    DEFAULT_GOOGLE_CLIENT_ID;
-  const ch1ClientSecret =
-    settingsMap.get('youtube_client_secret_1') ||
-    process.env.GOOGLE_CLIENT_SECRET ||
-    DEFAULT_GOOGLE_CLIENT_SECRET;
-  const ch1Title = settingsMap.get('youtube_channel_1_title') || 'CBOT World';
-  const ch1Id = settingsMap.get('youtube_channel_1_id') || '';
+  const defaultClientId = process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
+  const defaultClientSecret = process.env.GOOGLE_CLIENT_SECRET || DEFAULT_GOOGLE_CLIENT_SECRET;
 
-  const channels: YouTubeChannelConfig[] = [];
+  const ch1ClientId = settingsMap.get('youtube_client_id_1') || defaultClientId;
+  const ch1ClientSecret = settingsMap.get('youtube_client_secret_1') || defaultClientSecret;
 
-  if (ch1RefreshToken) {
-    channels.push({
+  const specs: Array<{
+    channelIndex: 1 | 2 | 3;
+    label: string;
+    refreshToken: string;
+    clientId: string;
+    clientSecret: string;
+    channelTitle: string;
+    channelId: string;
+  }> = [
+    {
       channelIndex: 1,
       label: 'Channel 1',
+      refreshToken:
+        settingsMap.get('youtube_refresh_token') ||
+        process.env.YOUTUBE_REFRESH_TOKEN ||
+        process.env.GOOGLE_REFRESH_TOKEN ||
+        '',
       clientId: ch1ClientId,
       clientSecret: ch1ClientSecret,
-      refreshToken: ch1RefreshToken,
-      channelTitle: ch1Title,
-      channelId: ch1Id,
-    });
-  }
+      channelTitle: settingsMap.get('youtube_channel_1_title') || 'CBOT World',
+      channelId: settingsMap.get('youtube_channel_1_id') || '',
+    },
+    {
+      channelIndex: 2,
+      label: 'Channel 2',
+      refreshToken:
+        settingsMap.get('youtube_refresh_token_2') ||
+        process.env.YOUTUBE_REFRESH_TOKEN_2 ||
+        process.env.GOOGLE_REFRESH_TOKEN_2 ||
+        '',
+      clientId:
+        settingsMap.get('youtube_client_id_2') ||
+        process.env.GOOGLE_CLIENT_ID_2 ||
+        ch1ClientId,
+      clientSecret:
+        settingsMap.get('youtube_client_secret_2') ||
+        process.env.GOOGLE_CLIENT_SECRET_2 ||
+        ch1ClientSecret,
+      channelTitle: settingsMap.get('youtube_channel_2_title') || 'Channel 2 (Backup)',
+      channelId: settingsMap.get('youtube_channel_2_id') || '',
+    },
+    {
+      channelIndex: 3,
+      label: 'Channel 3',
+      refreshToken:
+        settingsMap.get('youtube_refresh_token_3') ||
+        process.env.YOUTUBE_REFRESH_TOKEN_3 ||
+        process.env.GOOGLE_REFRESH_TOKEN_3 ||
+        '',
+      clientId:
+        settingsMap.get('youtube_client_id_3') ||
+        process.env.GOOGLE_CLIENT_ID_3 ||
+        ch1ClientId,
+      clientSecret:
+        settingsMap.get('youtube_client_secret_3') ||
+        process.env.GOOGLE_CLIENT_SECRET_3 ||
+        ch1ClientSecret,
+      channelTitle: settingsMap.get('youtube_channel_3_title') || 'Channel 3 (Overflow)',
+      channelId: settingsMap.get('youtube_channel_3_id') || '',
+    },
+  ];
 
-  return channels;
+  return specs.filter((s) => Boolean(s.refreshToken));
 }
 
 export async function getYouTubeChannelPool(): Promise<YouTubeChannelConfig[]> {
   const channels = await getAllConfiguredYouTubeChannels();
   if (channels.length === 0) return [];
-  return channels.filter((c) => c.channelIndex === 1);
+
+  const setting = await prisma.systemSetting.findUnique({
+    where: { key: 'youtube_active_channel_mode' },
+  });
+  const mode = setting?.value || 'AUTO_FAILOVER';
+
+  if (mode === 'CHANNEL_1_ONLY') {
+    const ch1 = channels.filter((c) => c.channelIndex === 1);
+    return ch1.length > 0 ? ch1 : channels;
+  }
+  if (mode === 'CHANNEL_2_ONLY') {
+    const ch2 = channels.filter((c) => c.channelIndex === 2);
+    return ch2.length > 0 ? ch2 : channels;
+  }
+  if (mode === 'CHANNEL_3_ONLY') {
+    const ch3 = channels.filter((c) => c.channelIndex === 3);
+    return ch3.length > 0 ? ch3 : channels;
+  }
+
+  return channels;
 }
 
 const accessTokenCache = new Map<string, { token: string; expiresAt: number }>();

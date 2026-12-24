@@ -4,7 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { unstable_noStore as noStore } from 'next/cache';
-import { getYouTubeChannelPool, getAccessTokenForChannel } from '@/lib/youtube-live';
+import { getAllConfiguredYouTubeChannels, getAccessTokenForChannel } from '@/lib/youtube-live';
 
 async function verifyAdminAuth() {
   const session = await getServerSession(authOptions);
@@ -30,9 +30,18 @@ export async function getYouTubeChannelsStatusAction() {
             'youtube_refresh_token',
             'youtube_channel_1_title',
             'youtube_channel_1_id',
+            'youtube_client_id_1',
+            'youtube_client_secret_1',
             'youtube_refresh_token_2',
             'youtube_channel_2_title',
             'youtube_channel_2_id',
+            'youtube_client_id_2',
+            'youtube_client_secret_2',
+            'youtube_refresh_token_3',
+            'youtube_channel_3_title',
+            'youtube_channel_3_id',
+            'youtube_client_id_3',
+            'youtube_client_secret_3',
             'youtube_active_channel_mode',
           ],
         },
@@ -40,59 +49,72 @@ export async function getYouTubeChannelsStatusAction() {
     });
     const map = new Map(settings.map((s) => [s.key, s.value]));
 
-    const ch1DbToken = map.get('youtube_refresh_token');
-    const ch1EnvToken = process.env.YOUTUBE_REFRESH_TOKEN || process.env.GOOGLE_REFRESH_TOKEN;
-    const ch1Token = ch1DbToken || ch1EnvToken;
-    const ch1Connected = !!ch1Token;
-    const ch1Title = map.get('youtube_channel_1_title') || (ch1Connected ? 'Channel 1 (Primary)' : 'Not Connected');
-    const ch1Id = map.get('youtube_channel_1_id') || '';
+    const buildChannelStatus = (idx: 1 | 2 | 3, fallbackTitle: string) => {
+      const tokenKey = idx === 1 ? 'youtube_refresh_token' : `youtube_refresh_token_${idx}`;
+      const dbToken = map.get(tokenKey);
+      const envToken =
+        idx === 1
+          ? process.env.YOUTUBE_REFRESH_TOKEN || process.env.GOOGLE_REFRESH_TOKEN
+          : idx === 2
+            ? process.env.YOUTUBE_REFRESH_TOKEN_2 || process.env.GOOGLE_REFRESH_TOKEN_2
+            : process.env.YOUTUBE_REFRESH_TOKEN_3 || process.env.GOOGLE_REFRESH_TOKEN_3;
+      const connected = Boolean(dbToken || envToken);
+      const title = map.get(`youtube_channel_${idx}_title`) || (connected ? fallbackTitle : 'Not Connected');
+      const channelId = map.get(`youtube_channel_${idx}_id`) || '';
+      const customClientId = map.get(`youtube_client_id_${idx}`) || '';
+      const hasCustomSecret = Boolean(map.get(`youtube_client_secret_${idx}`));
+      const envClientId =
+        idx === 1
+          ? process.env.GOOGLE_CLIENT_ID
+          : idx === 2
+            ? process.env.GOOGLE_CLIENT_ID_2 || process.env.GOOGLE_CLIENT_ID
+            : process.env.GOOGLE_CLIENT_ID_3 || process.env.GOOGLE_CLIENT_ID;
+      const envClientSecret =
+        idx === 1
+          ? process.env.GOOGLE_CLIENT_SECRET
+          : idx === 2
+            ? process.env.GOOGLE_CLIENT_SECRET_2 || process.env.GOOGLE_CLIENT_SECRET
+            : process.env.GOOGLE_CLIENT_SECRET_3 || process.env.GOOGLE_CLIENT_SECRET;
 
-    const ch2DbToken = map.get('youtube_refresh_token_2');
-    const ch2EnvToken = process.env.YOUTUBE_REFRESH_TOKEN_2 || process.env.GOOGLE_REFRESH_TOKEN_2;
-    const ch2Token = ch2DbToken || ch2EnvToken;
-    const ch2Connected = !!ch2Token;
-    const ch2Title = map.get('youtube_channel_2_title') || (ch2Connected ? 'Channel 2 (Backup)' : 'Not Connected');
-    const ch2Id = map.get('youtube_channel_2_id') || '';
+      return {
+        connected,
+        title,
+        channelId,
+        source: dbToken ? 'DATABASE' : envToken ? 'ENV' : 'NONE',
+        hasClientId: Boolean(customClientId || envClientId),
+        hasClientSecret: Boolean(hasCustomSecret || envClientSecret),
+        customClientId,
+      };
+    };
 
     const mode = (map.get('youtube_active_channel_mode') as any) || 'AUTO_FAILOVER';
 
     return {
       success: true,
       mode,
-      channel1: {
-        connected: ch1Connected,
-        title: ch1Title,
-        channelId: ch1Id,
-        source: ch1DbToken ? 'DATABASE' : ch1EnvToken ? 'ENV' : 'NONE',
-        hasClientId: !!process.env.GOOGLE_CLIENT_ID,
-        hasClientSecret: !!process.env.GOOGLE_CLIENT_SECRET,
-      },
-      channel2: {
-        connected: ch2Connected,
-        title: ch2Title,
-        channelId: ch2Id,
-        source: ch2DbToken ? 'DATABASE' : ch2EnvToken ? 'ENV' : 'NONE',
-        hasClientId: !!(process.env.GOOGLE_CLIENT_ID_2 || process.env.GOOGLE_CLIENT_ID),
-        hasClientSecret: !!(process.env.GOOGLE_CLIENT_SECRET_2 || process.env.GOOGLE_CLIENT_SECRET),
-      },
+      channel1: buildChannelStatus(1, 'Channel 1 (Primary)'),
+      channel2: buildChannelStatus(2, 'Channel 2 (Backup)'),
+      channel3: buildChannelStatus(3, 'Channel 3 (Overflow)'),
     };
   } catch (err: any) {
+    const empty = { connected: false, title: '', channelId: '', source: 'NONE', hasClientId: false, hasClientSecret: false, customClientId: '' };
     return {
       success: false,
       error: err?.message || 'Failed to fetch YouTube channel statuses',
       mode: 'AUTO_FAILOVER',
-      channel1: { connected: false, title: '', channelId: '', source: 'NONE', hasClientId: false, hasClientSecret: false },
-      channel2: { connected: false, title: '', channelId: '', source: 'NONE', hasClientId: false, hasClientSecret: false },
+      channel1: empty,
+      channel2: empty,
+      channel3: empty,
     };
   }
 }
 
-export async function testYouTubeChannelConnectionAction(channelIndex: 1 | 2) {
+export async function testYouTubeChannelConnectionAction(channelIndex: 1 | 2 | 3) {
   noStore();
   try {
     await verifyAdminAuth();
 
-    const pool = await getYouTubeChannelPool();
+    const pool = await getAllConfiguredYouTubeChannels();
     const config = pool.find((c) => c.channelIndex === channelIndex);
 
     if (!config || !config.refreshToken) {
@@ -133,8 +155,8 @@ export async function testYouTubeChannelConnectionAction(channelIndex: 1 | 2) {
     const videoCount = item.statistics?.videoCount || '0';
 
     // Update title and ID in database
-    const titleKey = channelIndex === 2 ? 'youtube_channel_2_title' : 'youtube_channel_1_title';
-    const idKey = channelIndex === 2 ? 'youtube_channel_2_id' : 'youtube_channel_1_id';
+    const titleKey = `youtube_channel_${channelIndex}_title`;
+    const idKey = `youtube_channel_${channelIndex}_id`;
 
     if (channelTitle) {
       await prisma.systemSetting.upsert({
@@ -167,7 +189,9 @@ export async function testYouTubeChannelConnectionAction(channelIndex: 1 | 2) {
   }
 }
 
-export async function setYouTubeActiveModeAction(mode: 'AUTO_FAILOVER' | 'CHANNEL_1_ONLY' | 'CHANNEL_2_ONLY') {
+export async function setYouTubeActiveModeAction(
+  mode: 'AUTO_FAILOVER' | 'CHANNEL_1_ONLY' | 'CHANNEL_2_ONLY' | 'CHANNEL_3_ONLY',
+) {
   noStore();
   try {
     await verifyAdminAuth();
@@ -182,13 +206,51 @@ export async function setYouTubeActiveModeAction(mode: 'AUTO_FAILOVER' | 'CHANNE
   }
 }
 
-export async function disconnectYouTubeChannelAction(channelIndex: 1 | 2) {
+export async function saveYouTubeChannelOAuthAction(
+  channelIndex: 1 | 2 | 3,
+  clientId: string,
+  clientSecret: string,
+) {
   noStore();
   try {
     await verifyAdminAuth();
-    const tokenKey = channelIndex === 2 ? 'youtube_refresh_token_2' : 'youtube_refresh_token';
-    const titleKey = channelIndex === 2 ? 'youtube_channel_2_title' : 'youtube_channel_1_title';
-    const idKey = channelIndex === 2 ? 'youtube_channel_2_id' : 'youtube_channel_1_id';
+    const cleanId = clientId.trim();
+    const cleanSecret = clientSecret.trim();
+    const idKey = `youtube_client_id_${channelIndex}`;
+    const secretKey = `youtube_client_secret_${channelIndex}`;
+
+    if (!cleanId && !cleanSecret) {
+      await prisma.systemSetting.deleteMany({ where: { key: { in: [idKey, secretKey] } } });
+      return { success: true };
+    }
+
+    if (cleanId) {
+      await prisma.systemSetting.upsert({
+        where: { key: idKey },
+        update: { value: cleanId },
+        create: { key: idKey, value: cleanId },
+      });
+    }
+    if (cleanSecret) {
+      await prisma.systemSetting.upsert({
+        where: { key: secretKey },
+        update: { value: cleanSecret },
+        create: { key: secretKey, value: cleanSecret },
+      });
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to save OAuth credentials' };
+  }
+}
+
+export async function disconnectYouTubeChannelAction(channelIndex: 1 | 2 | 3) {
+  noStore();
+  try {
+    await verifyAdminAuth();
+    const tokenKey = channelIndex === 1 ? 'youtube_refresh_token' : `youtube_refresh_token_${channelIndex}`;
+    const titleKey = `youtube_channel_${channelIndex}_title`;
+    const idKey = `youtube_channel_${channelIndex}_id`;
 
     await prisma.systemSetting.deleteMany({
       where: { key: { in: [tokenKey, titleKey, idKey] } },
