@@ -613,6 +613,151 @@ function enqueueBroadcastCreation<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+const DAILY_STATS_KEY = 'youtube_channel_daily_stats';
+
+export type ChannelDayStat = {
+  success: number;
+  failed: number;
+  errors: Record<string, number>;
+};
+
+export type DailyChannelStatsRow = {
+  date: string;
+  ch1: ChannelDayStat;
+  ch2: ChannelDayStat;
+  ch3: ChannelDayStat;
+};
+
+function istDateKey(date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function emptyStat(): ChannelDayStat {
+  return { success: 0, failed: 0, errors: {} };
+}
+
+function extractErrorReason(error: any): string {
+  const reason = String(error?.reason || error?.error?.errors?.[0]?.reason || '').trim();
+  if (reason) return reason;
+  const msg = String(error?.message || error || 'unknownError').trim();
+  if (msg.toLowerCase().includes('multiple players are going live')) return 'userRequestsExceedRateLimit';
+  if (msg.toLowerCase().includes('daily api quota')) return 'quotaExceeded';
+  if (msg.toLowerCase().includes('too many live streams')) return 'concurrentBroadcastsExceedLimit';
+  if (msg.toLowerCase().includes('too many active or scheduled')) return 'userBroadcastsExceedLimit';
+  return msg.slice(0, 60) || 'unknownError';
+}
+
+async function recordYouTubeChannelAttempt(opts: {
+  channelIndex: number;
+  success: boolean;
+  error?: any;
+}) {
+  try {
+    const today = istDateKey();
+    const existing = await prisma.systemSetting.findUnique({ where: { key: DAILY_STATS_KEY } });
+    let store: Record<string, Record<string, ChannelDayStat>> = {};
+    if (existing?.value) {
+      try {
+        store = JSON.parse(existing.value) || {};
+      } catch {
+        store = {};
+      }
+    }
+
+    const dayBucket = store[today] || {};
+    const chKey = String(opts.channelIndex);
+    const current = dayBucket[chKey] || emptyStat();
+    if (!current.errors) current.errors = {};
+
+    if (opts.success) {
+      current.success = (current.success || 0) + 1;
+    } else {
+      current.failed = (current.failed || 0) + 1;
+      const reason = extractErrorReason(opts.error);
+      current.errors[reason] = (current.errors[reason] || 0) + 1;
+    }
+
+    dayBucket[chKey] = current;
+    store[today] = dayBucket;
+
+    // Keep last 30 days only
+    const sortedDates = Object.keys(store).sort();
+    if (sortedDates.length > 30) {
+      for (const oldDate of sortedDates.slice(0, sortedDates.length - 30)) {
+        delete store[oldDate];
+      }
+    }
+
+    await prisma.systemSetting.upsert({
+      where: { key: DAILY_STATS_KEY },
+      update: { value: JSON.stringify(store) },
+      create: { key: DAILY_STATS_KEY, value: JSON.stringify(store) },
+    });
+  } catch (err) {
+    console.warn('[YouTube Live] Failed to record daily channel stats:', err);
+  }
+}
+
+export async function getYouTubeChannelDailyStats(days = 14): Promise<DailyChannelStatsRow[]> {
+  const safeDays = Math.min(30, Math.max(1, days));
+  const setting = await prisma.systemSetting.findUnique({ where: { key: DAILY_STATS_KEY } });
+  let store: Record<string, Record<string, ChannelDayStat>> = {};
+  if (setting?.value) {
+    try {
+      store = JSON.parse(setting.value) || {};
+    } catch {
+      store = {};
+    }
+  }
+
+  // Also backfill historical LiveStream counts on Channel 1 for dates not yet recorded in store
+  const startDate = new Date(Date.now() - (safeDays - 1) * 24 * 60 * 60 * 1000);
+  const historicalStreams = await prisma.liveStream.findMany({
+    where: { createdAt: { gte: startDate } },
+    select: { createdAt: true, status: true, failureReason: true },
+  });
+  const streamCountsByDate = new Map<string, ChannelDayStat>();
+  for (const s of historicalStreams) {
+    const dk = istDateKey(s.createdAt);
+    const cur = streamCountsByDate.get(dk) || emptyStat();
+    if (s.status === 'FAILED') {
+      cur.failed += 1;
+      const reason = s.failureReason ? s.failureReason.slice(0, 50) : 'streamFailed';
+      cur.errors[reason] = (cur.errors[reason] || 0) + 1;
+    } else {
+      cur.success += 1;
+    }
+    streamCountsByDate.set(dk, cur);
+  }
+
+  const rows: DailyChannelStatsRow[] = [];
+  for (let i = safeDays - 1; i >= 0; i -= 1) {
+    const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
+    const dk = istDateKey(d);
+    const dayStore = store[dk];
+    const normalize = (s?: ChannelDayStat): ChannelDayStat => ({
+      success: s?.success || 0,
+      failed: s?.failed || 0,
+      errors: s?.errors || {},
+    });
+
+    const ch1 = dayStore?.['1']
+      ? normalize(dayStore['1'])
+      : normalize(streamCountsByDate.get(dk));
+    const ch2 = normalize(dayStore?.['2']);
+    const ch3 = normalize(dayStore?.['3']);
+
+    rows.push({ date: dk, ch1, ch2, ch3 });
+  }
+
+  return rows;
+}
+
 /**
  * Creates a YouTube live broadcast session with paced queueing and silent failover across connected channels.
  */
@@ -637,12 +782,14 @@ export async function createLiveSession(details: BroadcastDetails): Promise<Crea
     const channel = channelPool[i];
     try {
       const session = await createLiveSessionOnChannel(channel, details, broadcastCopy);
+      await recordYouTubeChannelAttempt({ channelIndex: channel.channelIndex, success: true });
       if (i > 0) {
         console.log(`[YouTube Live] Successfully failed over to ${channel.label} (${channel.channelTitle}).`);
       }
       return session;
     } catch (error: any) {
       lastError = error;
+      await recordYouTubeChannelAttempt({ channelIndex: channel.channelIndex, success: false, error });
       const isQuotaOrLimit = isYouTubeQuotaOrLimitError(error);
       console.warn(
         `[YouTube Live] Attempt on ${channel.label} (${channel.channelTitle}) failed:`,
@@ -657,9 +804,11 @@ export async function createLiveSession(details: BroadcastDetails): Promise<Crea
           if (cleaned > 0) {
             console.log(`[YouTube Live] Emergency cleanup deleted ${cleaned} ghost broadcasts. Retrying session creation...`);
             const session = await createLiveSessionOnChannel(channel, details, broadcastCopy);
+            await recordYouTubeChannelAttempt({ channelIndex: channel.channelIndex, success: true });
             return session;
           }
         } catch (emergencyErr) {
+          await recordYouTubeChannelAttempt({ channelIndex: channel.channelIndex, success: false, error: emergencyErr });
           console.warn('[YouTube Live] Emergency ghost cleanup retry attempt failed:', emergencyErr);
         }
       }

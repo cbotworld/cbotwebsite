@@ -18,6 +18,7 @@ import {
   setYouTubeActiveModeAction,
   saveYouTubeChannelOAuthAction,
   disconnectYouTubeChannelAction,
+  getYouTubeChannelDailyStatsAction,
 } from '@/lib/actions/youtubeChannelActions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -65,20 +66,29 @@ export default function AdminPortalPage({
   const [ytOAuthOpen, setYtOAuthOpen] = React.useState<Record<number, boolean>>({});
   const [ytOAuthInputs, setYtOAuthInputs] = React.useState<Record<number, { clientId: string; clientSecret: string }>>({});
   const [ytOAuthSaving, setYtOAuthSaving] = React.useState<Record<number, boolean>>({});
+  const [ytDailyStats, setYtDailyStats] = React.useState<any[]>([]);
+  const [ytStatsDays, setYtStatsDays] = React.useState<7 | 14>(14);
+  const [ytStatsChannelFilter, setYtStatsChannelFilter] = React.useState<'ALL' | 1 | 2 | 3>('ALL');
 
   const loadYtStatus = React.useCallback(async () => {
     setYtLoading(true);
     try {
-      const res = await getYouTubeChannelsStatusAction();
+      const [res, statsRes] = await Promise.all([
+        getYouTubeChannelsStatusAction(),
+        getYouTubeChannelDailyStatsAction(ytStatsDays),
+      ]);
       if (res.success) {
         setYtChannelStatus(res);
+      }
+      if (statsRes.success && Array.isArray(statsRes.rows)) {
+        setYtDailyStats(statsRes.rows);
       }
     } catch (e) {
       console.error(e);
     } finally {
       setYtLoading(false);
     }
-  }, []);
+  }, [ytStatsDays]);
 
   React.useEffect(() => {
     if (activeTab === 'streams') {
@@ -857,6 +867,195 @@ export default function AdminPortalPage({
                   );
                 })}
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Day-Wise YouTube Requests Graph (Channel 1 / 2 / 3) */}
+          <Card className="border-border bg-card shadow-lg overflow-hidden">
+            <CardHeader className="border-b border-border/50 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
+                  <BarChart3 className="h-5 w-5 text-amber-400" /> Day-Wise YouTube Requests by Channel
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Daily broadcast creation attempts across Channel 1, Channel 2, and Channel 3 (Success vs Failed / Error).
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-xl border border-border text-xs">
+                  {(['ALL', 1, 2, 3] as const).map((ch) => (
+                    <button
+                      key={String(ch)}
+                      type="button"
+                      onClick={() => setYtStatsChannelFilter(ch)}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                        ytStatsChannelFilter === ch
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {ch === 'ALL' ? 'All Channels' : `Ch ${ch}`}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-xl border border-border text-xs">
+                  {([7, 14] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setYtStatsDays(d)}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                        ytStatsDays === d
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {d}d
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-5 space-y-5">
+              {(() => {
+                const channelsToShow = ytStatsChannelFilter === 'ALL' ? ([1, 2, 3] as const) : ([ytStatsChannelFilter] as const);
+                const getCh = (row: any, ch: 1 | 2 | 3) => (ch === 1 ? row.ch1 : ch === 2 ? row.ch2 : row.ch3) || { success: 0, failed: 0, errors: {} };
+
+                let totalSuccess = 0;
+                let totalFailed = 0;
+                let maxBar = 1;
+                const errorSummary: Record<string, number> = {};
+
+                for (const row of ytDailyStats) {
+                  for (const ch of channelsToShow) {
+                    const stat = getCh(row, ch);
+                    totalSuccess += stat.success || 0;
+                    totalFailed += stat.failed || 0;
+                    const tot = (stat.success || 0) + (stat.failed || 0);
+                    if (tot > maxBar) maxBar = tot;
+                    for (const [errKey, cnt] of Object.entries(stat.errors || {})) {
+                      errorSummary[errKey] = (errorSummary[errKey] || 0) + Number(cnt || 0);
+                    }
+                  }
+                }
+                const totalRequests = totalSuccess + totalFailed;
+                const successRate = totalRequests > 0 ? Math.round((totalSuccess / totalRequests) * 100) : 100;
+                const topErrors = Object.entries(errorSummary).sort((a, b) => b[1] - a[1]);
+
+                return (
+                  <>
+                    {/* Summary KPIs & Legend */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                        <div className="px-3 py-1.5 rounded-xl bg-background/70 border border-border">
+                          <span className="text-muted-foreground">Total: </span>
+                          <span className="font-black text-foreground">{totalRequests}</span>
+                        </div>
+                        <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                          <span className="text-emerald-300">Success: </span>
+                          <span className="font-black text-emerald-400">{totalSuccess}</span>
+                        </div>
+                        <div className="px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30">
+                          <span className="text-rose-300">Failed / Error: </span>
+                          <span className="font-black text-rose-400">{totalFailed}</span>
+                        </div>
+                        <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                          <span className="text-amber-300">Success Rate: </span>
+                          <span className="font-black text-amber-400">{successRate}%</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-4 text-[11px] font-semibold">
+                        <span className="flex items-center gap-1.5">
+                          <span className="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500" /> Success
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="inline-block w-2.5 h-2.5 rounded-sm bg-rose-500" /> Failed / Error
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Stacked Bar Chart */}
+                    <div className="overflow-x-auto pb-2">
+                      <div className="min-w-[620px] grid gap-2 items-end pt-6 px-2 border-b border-border/70" style={{ gridTemplateColumns: `repeat(${Math.max(1, ytDailyStats.length)}, minmax(0, 1fr))` }}>
+                        {ytDailyStats.map((row) => {
+                          const shortDate = row.date.slice(5); // MM-DD
+                          return (
+                            <div key={row.date} className="flex flex-col items-center gap-1.5">
+                              <div className="w-full h-40 flex items-end justify-center gap-1">
+                                {channelsToShow.map((ch) => {
+                                  const stat = getCh(row, ch);
+                                  const succ = stat.success || 0;
+                                  const fail = stat.failed || 0;
+                                  const tot = succ + fail;
+                                  const succPct = Math.round((succ / maxBar) * 100);
+                                  const failPct = Math.round((fail / maxBar) * 100);
+                                  const errTitle = Object.entries(stat.errors || {})
+                                    .map(([k, v]) => `${k}: ${v}`)
+                                    .join(', ');
+
+                                  return (
+                                    <div
+                                      key={ch}
+                                      className="flex-1 max-w-[16px] h-full flex flex-col justify-end items-center group relative"
+                                      title={`${row.date} · Ch ${ch}: ${succ} success, ${fail} failed${errTitle ? ` (${errTitle})` : ''}`}
+                                    >
+                                      {tot > 0 && (
+                                        <span className="text-[9px] font-mono font-bold text-muted-foreground mb-0.5 leading-none">
+                                          {tot}
+                                        </span>
+                                      )}
+                                      <div className="w-full flex flex-col justify-end rounded-t-sm overflow-hidden bg-muted/20" style={{ height: `${Math.max(tot > 0 ? 6 : 2, succPct + failPct)}%` }}>
+                                        {fail > 0 && (
+                                          <div
+                                            className="w-full bg-rose-500 transition-all"
+                                            style={{ height: `${Math.round((fail / Math.max(1, tot)) * 100)}%` }}
+                                          />
+                                        )}
+                                        {succ > 0 && (
+                                          <div
+                                            className="w-full bg-emerald-500 transition-all"
+                                            style={{ height: `${Math.round((succ / Math.max(1, tot)) * 100)}%` }}
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              <div className="text-[9px] font-mono text-muted-foreground text-center leading-tight">
+                                <div>{shortDate}</div>
+                                {channelsToShow.length > 1 && (
+                                  <div className="text-[8px] text-muted-foreground/70">1·2·3</div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Error Breakdown */}
+                    {topErrors.length > 0 && (
+                      <div className="rounded-xl bg-rose-500/5 border border-rose-500/20 p-3.5 space-y-2">
+                        <div className="text-xs font-bold text-rose-300">Error Breakdown ({ytStatsDays}d)</div>
+                        <div className="flex flex-wrap gap-2">
+                          {topErrors.map(([reason, count]) => (
+                            <span
+                              key={reason}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[11px] font-mono text-rose-300"
+                            >
+                              <span>{reason}</span>
+                              <span className="font-black text-rose-200">×{count}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </CardContent>
           </Card>
 

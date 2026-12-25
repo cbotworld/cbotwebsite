@@ -4,7 +4,11 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { unstable_noStore as noStore } from 'next/cache';
-import { getAllConfiguredYouTubeChannels, getAccessTokenForChannel } from '@/lib/youtube-live';
+import {
+  getAllConfiguredYouTubeChannels,
+  getAccessTokenForChannel,
+  getYouTubeChannelDailyStats,
+} from '@/lib/youtube-live';
 
 async function verifyAdminAuth() {
   const session = await getServerSession(authOptions);
@@ -259,5 +263,16 @@ export async function disconnectYouTubeChannelAction(channelIndex: 1 | 2 | 3) {
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to disconnect channel' };
+  }
+}
+
+export async function getYouTubeChannelDailyStatsAction(days = 14) {
+  noStore();
+  try {
+    await verifyAdminAuth();
+    const rows = await getYouTubeChannelDailyStats(days);
+    return { success: true, rows };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to load daily channel stats', rows: [] };
   }
 }
