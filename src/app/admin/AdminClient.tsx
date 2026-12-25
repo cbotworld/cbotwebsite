@@ -978,9 +978,12 @@ export default function AdminPortalPage({
 
                     {/* Stacked Bar Chart */}
                     <div className="overflow-x-auto pb-2">
-                      <div className="min-w-[620px] grid gap-2 items-end pt-6 px-2 border-b border-border/70" style={{ gridTemplateColumns: `repeat(${Math.max(1, ytDailyStats.length)}, minmax(0, 1fr))` }}>
+                      <div className="min-w-[780px] grid gap-2 items-end pt-6 px-2 border-b border-border/70" style={{ gridTemplateColumns: `repeat(${Math.max(1, ytDailyStats.length)}, minmax(0, 1fr))` }}>
                         {ytDailyStats.map((row) => {
-                          const shortDate = row.date.slice(5); // MM-DD
+                          const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                          const [yyyy = '', mm = '', dd = ''] = String(row.date || '').split('-');
+                          const monthLabel = MONTHS[Number(mm) - 1] || mm;
+                          const shortDate = yyyy && mm && dd ? `${Number(dd)} ${monthLabel} '${yyyy.slice(-2)}` : row.date;
                           return (
                             <div key={row.date} className="flex flex-col items-center gap-1.5">
                               <div className="w-full h-40 flex items-end justify-center gap-1">
@@ -999,7 +1002,7 @@ export default function AdminPortalPage({
                                     <div
                                       key={ch}
                                       className="flex-1 max-w-[16px] h-full flex flex-col justify-end items-center group relative"
-                                      title={`${row.date} · Ch ${ch}: ${succ} success, ${fail} failed${errTitle ? ` (${errTitle})` : ''}`}
+                                      title={`${shortDate} · Ch ${ch}: ${succ} success, ${fail} failed${errTitle ? ` (${errTitle})` : ''}`}
                                     >
                                       {tot > 0 && (
                                         <span className="text-[9px] font-mono font-bold text-muted-foreground mb-0.5 leading-none">
