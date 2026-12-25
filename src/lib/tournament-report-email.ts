@@ -619,37 +619,31 @@ export async function sendFinalStandingsEmail({
       </div>
     `;
 
-    // 7. Resolve all recipient email addresses
+    // 7. Resolve all recipient email addresses (skip placeholder @cbot.gg addresses)
     const recipientSet = new Set<string>();
-    recipientSet.add('cbotworld@gmail.com');
-    if (process.env.REPORT_RECIPIENT_EMAIL) {
-      recipientSet.add(process.env.REPORT_RECIPIENT_EMAIL.trim().toLowerCase());
-    }
-    if (smtpFrom && smtpFrom.includes('@')) {
-      recipientSet.add(smtpFrom.trim().toLowerCase());
-    }
+    const addRecipient = (raw?: string | null) => {
+      const email = String(raw || '').trim().toLowerCase();
+      if (!email || !email.includes('@') || email.endsWith('@cbot.gg')) return;
+      recipientSet.add(email);
+    };
+
+    addRecipient('cbotworld@gmail.com');
+    addRecipient(process.env.REPORT_RECIPIENT_EMAIL);
+    addRecipient(smtpFrom);
 
     try {
       const admins = await prisma.user.findMany({
         where: { role: { in: ['ORGANIZER', 'SUPER_ADMIN'] }, email: { not: null } },
         select: { email: true },
       });
-      admins.forEach((a) => {
-        if (a.email && a.email.includes('@')) {
-          recipientSet.add(a.email.trim().toLowerCase());
-        }
-      });
+      admins.forEach((a) => addRecipient(a.email));
 
       if (!organizerOnly && triggerReason !== 'DAILY_BACKUP') {
         const teams = await prisma.team.findMany({
           where: { editionId: targetEditionId },
           select: { captain: { select: { email: true } } },
         });
-        teams.forEach((t) => {
-          if (t.captain?.email && t.captain.email.includes('@')) {
-            recipientSet.add(t.captain.email.trim().toLowerCase());
-          }
-        });
+        teams.forEach((t) => addRecipient(t.captain?.email));
       }
     } catch (recipErr) {
       console.warn('[sendFinalStandingsEmail] Error querying extra recipients:', recipErr);

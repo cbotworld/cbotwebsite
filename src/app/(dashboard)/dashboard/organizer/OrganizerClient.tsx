@@ -20,6 +20,7 @@ import { ImageUploader } from '@/components/ui/image-uploader';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Shield, Trophy, AlertTriangle, Plus, Users, Crown, Check, X, KeyRound, Copy, CheckCircle2, UserPlus, Layers, Edit3, UserCheck, Trash2, Calendar, Clock, Mail, ArrowLeft, AlertCircle, Loader2, GitBranch, Globe, Bell, GraduationCap, Award, Download, Image as ImageIcon } from 'lucide-react';
 import html2canvas from 'html2canvas';
+import * as XLSX from 'xlsx';
 import { PushNotificationTab } from '@/components/organizer/PushNotificationTab';
 import OrganizerGradingPanel from '@/components/organizer/OrganizerGradingPanel';
 import EnrolledPlayersPanel from '@/components/organizer/EnrolledPlayersPanel';
@@ -1633,6 +1634,79 @@ export default function OrganizerClient({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleDownloadCompetitorsExcel = () => {
+    if (!usersList.length) {
+      alert('No competitors found to export.');
+      return;
+    }
+
+    const rows = usersList.map((u: any, idx: number) => ({
+      '#': idx + 1,
+      'Competitor ID': u.id || '',
+      'Name': u.name || '',
+      'Username': u.username ? `@${String(u.username).replace(/^@/, '')}` : '',
+      'Email': u.email || '',
+      'WhatsApp': u.whatsApp || '',
+      'Role': u.role || 'PLAYER',
+      'Status': u.isActivated === false ? 'INACTIVE' : 'ACTIVATED',
+      'Average (Avg)': u.average ?? '',
+      'Target (Tgt)': u.target ?? '',
+      'Rating': u.rating ?? '',
+      'Wins': u.wins ?? 0,
+      'Losses': u.losses ?? 0,
+      'Queen Strikes': u.queenStrikes ?? 0,
+      'Boards Won': u.boardsWon ?? 0,
+      'Age': u.age ?? '',
+      'Gender': u.gender || '',
+      'Bio': u.bio || '',
+      'Address': u.address || '',
+      'City': u.city || '',
+      'State': u.state || '',
+      'Country': u.country || '',
+      'Pincode': u.pincode || '',
+      'Registered At (IST)': u.createdAt
+        ? new Date(u.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : '',
+      'Updated At (IST)': u.updatedAt
+        ? new Date(u.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : '',
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 5 },
+      { wch: 24 },
+      { wch: 24 },
+      { wch: 20 },
+      { wch: 28 },
+      { wch: 16 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 8 },
+      { wch: 8 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 8 },
+      { wch: 12 },
+      { wch: 30 },
+      { wch: 32 },
+      { wch: 16 },
+      { wch: 16 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 22 },
+      { wch: 22 },
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'All Competitors');
+    const dateStr = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `CBOT-All-Competitors-${dateStr}.xlsx`);
+  };
+
   const handleDownloadTeamsCsv = () => {
     if (!selectedEditionTeams.length) {
       alert('No teams found in this edition to download.');
@@ -2493,7 +2567,7 @@ export default function OrganizerClient({
               View unique usernames, active PINs, and edit player credentials. <strong className="text-amber-400">({usersList.length} Competitors Registered)</strong>
             </p>
           </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <div className="relative w-full sm:w-64">
               <Input
                 value={userSearchQuery}
@@ -2511,6 +2585,17 @@ export default function OrganizerClient({
                 </button>
               )}
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadCompetitorsExcel}
+              disabled={!usersList.length}
+              className="h-9 text-xs font-bold whitespace-nowrap border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+              title="Download all registered competitors and full profile details as Excel (.xlsx)"
+            >
+              <Download className="h-3.5 w-3.5 mr-1.5 text-emerald-400" />
+              Download Excel (.xlsx)
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setGenCredentialsModalOpen(true)} className="h-9 text-xs font-bold whitespace-nowrap">
               + Add Competitor
             </Button>

@@ -700,6 +700,7 @@ export async function updateEditionStatus(editionId: string, status: string) {
 export async function sendTournamentReportEmailAction(
   editionId?: string,
   triggerReason: ReportEmailTriggerReason = 'MANUAL',
+  organizerOnly = false,
 ) {
   const session = await getServerSession(authOptions);
   if (!session || ((session.user as any)?.role !== 'ORGANIZER' && (session.user as any)?.role !== 'SUPER_ADMIN')) {
@@ -709,6 +710,7 @@ export async function sendTournamentReportEmailAction(
     editionId,
     triggerReason,
     force: true,
+    organizerOnly,
   });
 }
 

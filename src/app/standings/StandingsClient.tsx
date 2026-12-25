@@ -2,14 +2,16 @@
 
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ShieldAlert, Info, Flame, Trophy, Activity, Users, Calculator, Search, X, Award, Download, Medal, ChevronRight, CheckCircle2, Crown, Sparkles, FileSpreadsheet, ImageIcon } from 'lucide-react';
+import { ShieldAlert, Info, Flame, Trophy, Activity, Users, Calculator, Search, X, Award, Download, Medal, ChevronRight, CheckCircle2, Crown, Sparkles, FileSpreadsheet, ImageIcon, Mail } from 'lucide-react';
 import { resolveTop4Podium } from '@/lib/tournament-podium';
 import { exportFinalStandingsWorkbook } from '@/lib/export-final-standings';
+import { sendTournamentReportEmailAction } from '@/lib/actions/tournamentActions';
 import { toStorageProxyUrl } from '@/lib/supabase';
 
 type FocusCol = 'event' | 'slams' | 'avg' | 'total';
@@ -113,9 +115,52 @@ export default function StandingsClient({ payload }: { payload: any }) {
     return blocks.find((b: any) => b.kind === 'LEAGUE' || b.kind === 'ROUND_ROBIN') || blocks[0];
   }, [blocks]);
 
+  const { data: session } = useSession();
+  const isOrganizer =
+    (session?.user as any)?.role === 'ORGANIZER' ||
+    (session?.user as any)?.role === 'SUPER_ADMIN';
+
   const [isExporting, setIsExporting] = React.useState(false);
   const [isCapturing, setIsCapturing] = React.useState(false);
+  const [isSendingEmail, setIsSendingEmail] = React.useState(false);
+  const [emailPopup, setEmailPopup] = React.useState<{
+    open: boolean;
+    success: boolean;
+    title: string;
+    message: string;
+  }>({ open: false, success: true, title: '', message: '' });
   const captureRef = React.useRef<HTMLDivElement>(null);
+
+  const handleSendToEmail = async () => {
+    setIsSendingEmail(true);
+    try {
+      const res = await sendTournamentReportEmailAction(data.edition?.id, 'MANUAL', true);
+      if (res?.success) {
+        setEmailPopup({
+          open: true,
+          success: true,
+          title: 'Email Sent!',
+          message: `Standings report & 5-sheet Excel backup for ${data.edition?.title || 'this tournament'} have been sent to cbotworld@gmail.com.`,
+        });
+      } else {
+        setEmailPopup({
+          open: true,
+          success: false,
+          title: 'Email Failed',
+          message: res?.error || 'Could not send email. Please check SMTP configuration.',
+        });
+      }
+    } catch (err: any) {
+      setEmailPopup({
+        open: true,
+        success: false,
+        title: 'Email Failed',
+        message: err?.message || 'Unexpected error while sending email.',
+      });
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
 
   const handleDownloadExcel = () => {
     try {
@@ -471,6 +516,19 @@ export default function StandingsClient({ payload }: { payload: any }) {
             >
               <ImageIcon className="h-4 w-4 text-sky-400 shrink-0" />
               <span>{isCapturing ? 'Capturing...' : 'Download Image (.jpg)'}</span>
+            </button>
+          )}
+
+          {isOrganizer && (
+            <button
+              type="button"
+              onClick={handleSendToEmail}
+              disabled={isSendingEmail}
+              className="h-10 px-3.5 py-1.5 rounded-2xl text-xs font-black border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+              title="Send Standings & Excel report directly to cbotworld@gmail.com"
+            >
+              <Mail className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>{isSendingEmail ? 'Sending...' : 'Send to Email'}</span>
             </button>
           )}
         </div>
@@ -1596,6 +1654,35 @@ export default function StandingsClient({ payload }: { payload: any }) {
             </div>
           </div>
         )}
+      </Dialog>
+
+      {/* ── Email Sent Confirmation Popup ─────────────────────────────────── */}
+      <Dialog
+        open={emailPopup.open}
+        onOpenChange={(open) => setEmailPopup((prev) => ({ ...prev, open }))}
+      >
+        <DialogHeader>
+          <DialogTitle className={`flex items-center gap-2 ${emailPopup.success ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {emailPopup.success ? (
+              <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+            ) : (
+              <ShieldAlert className="h-5 w-5 text-rose-400 shrink-0" />
+            )}
+            <span>{emailPopup.title}</span>
+          </DialogTitle>
+          <DialogDescription className="text-sm text-foreground/90 pt-1">
+            {emailPopup.message}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex justify-end pt-3">
+          <button
+            type="button"
+            onClick={() => setEmailPopup((prev) => ({ ...prev, open: false }))}
+            className="px-4 py-2 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors cursor-pointer"
+          >
+            OK
+          </button>
+        </div>
       </Dialog>
     </div>
   );
