@@ -432,14 +432,14 @@ export default function StandingsClient({ payload }: { payload: any }) {
           </p>
         </div>
 
-        <div className="shrink-0 flex flex-wrap items-center gap-2.5">
+        <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 min-w-0">
           {allEditions.length > 1 && (
-            <div className="flex items-center gap-2 bg-card/80 p-2.5 rounded-2xl border border-border">
-              <label className="text-xs font-bold text-muted-foreground">Edition:</label>
+            <div className="flex items-center gap-2 bg-card/80 p-2 sm:p-2.5 rounded-2xl border border-border min-w-0 max-w-full">
+              <label className="text-xs font-bold text-muted-foreground shrink-0">Edition:</label>
               <select
                 value={data.edition?.id || ''}
                 onChange={(e) => router.push(`/standings?editionId=${e.target.value}`)}
-                className="h-8 px-3 text-xs font-bold rounded-lg border border-amber-500/40 bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer"
+                className="h-8 px-2.5 sm:px-3 text-xs font-bold rounded-lg border border-amber-500/40 bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer w-full sm:w-auto min-w-0 max-w-full truncate"
               >
                 {allEditions.map((ed: any) => (
                   <option key={ed.id} value={ed.id}>
@@ -454,10 +454,10 @@ export default function StandingsClient({ payload }: { payload: any }) {
             type="button"
             onClick={handleDownloadExcel}
             disabled={isExporting}
-            className="h-10 px-3.5 py-1.5 rounded-2xl text-xs font-black border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition-all flex items-center gap-1.5 shadow-sm"
+            className="h-10 px-3.5 py-1.5 rounded-2xl text-xs font-black border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition-all flex items-center justify-center gap-1.5 shadow-sm"
             title="Download complete 5-sheet tournament excel with all match combis"
           >
-            <Download className="h-4 w-4 text-emerald-400" />
+            <Download className="h-4 w-4 text-emerald-400 shrink-0" />
             <span>{isExporting ? 'Generating...' : 'Download Excel (.xlsx)'}</span>
           </button>
 
@@ -466,10 +466,10 @@ export default function StandingsClient({ payload }: { payload: any }) {
               type="button"
               onClick={handleDownloadJpeg}
               disabled={isCapturing}
-              className="h-10 px-3.5 py-1.5 rounded-2xl text-xs font-black border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 transition-all flex items-center gap-1.5 shadow-sm"
+              className="h-10 px-3.5 py-1.5 rounded-2xl text-xs font-black border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 transition-all flex items-center justify-center gap-1.5 shadow-sm"
               title="Download Final Standings as JPEG image with CBOT logo"
             >
-              <ImageIcon className="h-4 w-4 text-sky-400" />
+              <ImageIcon className="h-4 w-4 text-sky-400 shrink-0" />
               <span>{isCapturing ? 'Capturing...' : 'Download Image (.jpg)'}</span>
             </button>
           )}
@@ -989,11 +989,11 @@ export default function StandingsClient({ payload }: { payload: any }) {
                             return (
                               <div
                                 key={`${m.label}-${i}-ev-${evIdx}`}
-                                className="text-xs rounded-xl bg-background/80 border border-border/70 p-3 grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center"
+                                className="text-xs rounded-xl bg-background/80 border border-border/70 p-3 grid grid-cols-1 md:grid-cols-3 gap-2.5 md:items-center"
                               >
                                 {/* Event Title & Points */}
-                                <div className="space-y-1">
-                                  <div className="font-extrabold text-foreground flex items-center gap-1.5 flex-wrap">
+                                <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50 md:block md:space-y-1 md:pb-0 md:border-b-0">
+                                  <div className="font-extrabold text-foreground flex items-center gap-1.5 flex-wrap min-w-0">
                                     <span>{ev.name}</span>
                                     {ev.format && (
                                       <span className="text-[10px] text-muted-foreground font-bold">
@@ -1001,7 +1001,7 @@ export default function StandingsClient({ payload }: { payload: any }) {
                                       </span>
                                     )}
                                   </div>
-                                  <div>
+                                  <div className="shrink-0">
                                     <span
                                       className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black ${
                                         isWin
@@ -1019,11 +1019,11 @@ export default function StandingsClient({ payload }: { payload: any }) {
                                 </div>
 
                                 {/* Team 1 Players & Score */}
-                                <div className="space-y-0.5">
+                                <div className="space-y-0.5 min-w-0 rounded-lg bg-card/50 p-2 md:bg-transparent md:p-0">
                                   <div className="text-[10px] font-bold text-sky-400 uppercase truncate">
                                     {m.team1Name}
                                   </div>
-                                  <div className="text-xs">
+                                  <div className="text-xs break-words">
                                     {ev.team1PlayerList && ev.team1PlayerList.length > 0 ? (
                                       ev.team1PlayerList.map((p: any, idx: number) => (
                                         <span key={p.id || idx}>
@@ -1051,11 +1051,11 @@ export default function StandingsClient({ payload }: { payload: any }) {
                                 </div>
 
                                 {/* Team 2 Players & Score */}
-                                <div className="space-y-0.5">
+                                <div className="space-y-0.5 min-w-0 rounded-lg bg-card/50 p-2 md:bg-transparent md:p-0">
                                   <div className="text-[10px] font-bold text-rose-400 uppercase truncate">
                                     {m.team2Name}
                                   </div>
-                                  <div className="text-xs">
+                                  <div className="text-xs break-words">
                                     {ev.team2PlayerList && ev.team2PlayerList.length > 0 ? (
                                       ev.team2PlayerList.map((p: any, idx: number) => (
                                         <span key={p.id || idx}>
