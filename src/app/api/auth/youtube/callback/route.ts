@@ -108,8 +108,8 @@ export async function GET(request: Request) {
         ? 'Channel 2 (Backup/Failover)'
         : 'Channel 1 (Primary)';
 
-  const defaultClientId = '857312173626-97fujm4mo4srp18mlvasmbfvfrfma2ap.apps.googleusercontent.com';
-  const defaultClientSecret = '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';
+  const defaultClientId = process.env.GOOGLE_CLIENT_ID || '';
+  const defaultClientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
 
   const dbCreds = await prisma.systemSetting.findMany({
     where: { key: { in: [`youtube_client_id_${channelNum}`, `youtube_client_secret_${channelNum}`] } },

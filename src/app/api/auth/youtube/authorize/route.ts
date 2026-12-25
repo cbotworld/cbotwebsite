@@ -51,7 +51,7 @@ export async function GET(request: Request) {
   const rawChannel = searchParams.get('channel');
   const channel = rawChannel === '3' ? '3' : rawChannel === '2' ? '2' : '1';
 
-  const defaultClientId = '857312173626-97fujm4mo4srp18mlvasmbfvfrfma2ap.apps.googleusercontent.com';
+  const defaultClientId = process.env.GOOGLE_CLIENT_ID || '';
   const dbClientId = await prisma.systemSetting.findUnique({
     where: { key: `youtube_client_id_${channel}` },
   });
